@@ -1,3 +1,4 @@
+import { ClientsPage } from '@/features/clients'
 import { AppSidebar } from '@/components/layout/AppSidebar'
 import { AppHeader } from '@/components/layout/AppHeader'
 import { ModulePlaceholder } from '@/components/common/ModulePlaceholder'
@@ -26,6 +27,9 @@ function App() {
 
   function renderPage() {
     switch (activePage) {
+      case 'clients':
+        return <ClientsPage />
+
       case 'dashboard':
         return <DashboardPage />
 

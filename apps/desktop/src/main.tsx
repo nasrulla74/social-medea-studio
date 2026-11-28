@@ -1,13 +1,13 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App.tsx'
-import { TooltipProvider } from '@/components/ui/tooltip'
+import { AppProviders } from '@/providers/AppProviders'
 import './index.css'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <TooltipProvider delay={400}>
+    <AppProviders>
       <App />
-    </TooltipProvider>
+    </AppProviders>
   </React.StrictMode>,
 )

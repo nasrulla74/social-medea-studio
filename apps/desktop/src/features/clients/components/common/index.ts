@@ -1,0 +1,5 @@
+export { ClientAvatar } from './ClientAvatar'
+export { ClientStatusBadge } from './ClientStatusBadge'
+export { ClientIndustryLabel } from './ClientIndustryLabel'
+export { ClientTypeLabel } from './ClientTypeLabel'
+export { ClientIdentity } from './ClientIdentity'
