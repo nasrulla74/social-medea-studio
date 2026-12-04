@@ -1,7 +1,8 @@
 import { Module } from '@nestjs/common'
 
 import { ClientsModule } from '../clients/clients.module'
-import { DevelopmentGuard } from '../common/context/development.guard'
+import { WorkspaceGuard } from '../common/context/workspace.guard'
+import { WorkspaceInterceptor } from '../common/context/workspace.interceptor'
 import { BrandsController } from './brands.controller'
 import { BrandsService } from './brands.service'
 
@@ -11,7 +12,8 @@ import { BrandsService } from './brands.service'
 
   providers: [
     BrandsService,
-    DevelopmentGuard,
+    WorkspaceGuard,
+    WorkspaceInterceptor,
   ],
 
   exports: [BrandsService],

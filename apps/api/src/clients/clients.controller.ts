@@ -8,18 +8,18 @@ import {
   Query,
   Body,
   Inject,
-  UseGuards,
+
 } from '@nestjs/common'
 
 import { ClientsRepository } from './clients.repository'
 import { ClientsDirectoryService } from './clients-directory.service'
 import { ClientsLifecycleService } from './clients-lifecycle.service'
-import { DevelopmentGuard } from '../common/context/development.guard'
+import { WorkspaceAccess } from '../common/context/workspace-access.decorator'
 import { success } from '../common/api-response'
 import { mapClient } from './clients.mapper'
 
 @Controller('clients')
-@UseGuards(DevelopmentGuard)
+@WorkspaceAccess()
 export class ClientsController {
   constructor(
     @Inject(ClientsRepository)

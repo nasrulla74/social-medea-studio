@@ -18,10 +18,7 @@ import { DatabaseService } from '../database/database.service'
 import { ClientsRepository } from '../clients/clients.repository'
 import { BrandsService } from '../brands/brands.service'
 
-import {
-  DEVELOPMENT_WORKSPACE_ID as workspaceId,
-  DEVELOPMENT_USER_ID as userId,
-} from '../common/context/development.guard'
+import { getWorkspaceId, getUserId } from '../common/context/workspace-context'
 
 import { lockWritableClient } from '../common/context/client-write'
 import { validate } from '../common/validation/validate'
@@ -54,7 +51,7 @@ export class SocialAccountsService {
   ) {
     const account = await db.socialAccount.findFirst({
       where: {
-        workspaceId,
+        workspaceId: getWorkspaceId(),
         clientId,
         id,
       },
@@ -78,7 +75,7 @@ export class SocialAccountsService {
     const records =
       await this.database.socialAccount.findMany({
         where: {
-          workspaceId,
+          workspaceId: getWorkspaceId(),
           clientId,
 
           ...(!query.includeArchived
@@ -163,7 +160,7 @@ export class SocialAccountsService {
           const duplicate =
             await tx.socialAccount.findFirst({
               where: {
-                workspaceId,
+                workspaceId: getWorkspaceId(),
                 platform: request.platform,
                 platformAccountId: request.platformAccountId,
 
@@ -223,7 +220,7 @@ export class SocialAccountsService {
 
         const data = {
           ...request,
-          updatedBy: userId,
+          updatedBy: getUserId(),
 
           ...(!preserveConnection
             ? {
@@ -248,7 +245,7 @@ export class SocialAccountsService {
           ? await tx.socialAccount.update({
               where: {
                 workspaceId_id: {
-                  workspaceId,
+                  workspaceId: getWorkspaceId(),
                   id,
                 },
                 clientId,
@@ -259,9 +256,9 @@ export class SocialAccountsService {
           : await tx.socialAccount.create({
               data: {
                 ...data,
-                workspaceId,
+                workspaceId: getWorkspaceId(),
                 clientId,
-                createdBy: userId,
+                createdBy: getUserId(),
               },
             })
 
@@ -317,7 +314,7 @@ export class SocialAccountsService {
       const saved = await tx.socialAccount.update({
         where: {
           workspaceId_id: {
-            workspaceId,
+            workspaceId: getWorkspaceId(),
             id,
           },
           clientId,
@@ -325,12 +322,12 @@ export class SocialAccountsService {
 
         data: {
           archivedAt: archived ? new Date() : null,
-          archivedBy: archived ? userId : null,
+          archivedBy: archived ? getUserId() : null,
 
           isActive: false,
           publishingEnabled: false,
 
-          updatedBy: userId,
+          updatedBy: getUserId(),
         },
       })
 

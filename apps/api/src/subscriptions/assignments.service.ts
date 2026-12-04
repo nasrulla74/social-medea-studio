@@ -11,10 +11,7 @@ import { DatabaseService } from '../database/database.service'
 import { ClientsRepository } from '../clients/clients.repository'
 import { ServicesService } from '../services/services.service'
 
-import {
-  DEVELOPMENT_WORKSPACE_ID as workspaceId,
-  DEVELOPMENT_USER_ID as userId,
-} from '../common/context/development.guard'
+import { getWorkspaceId, getUserId } from '../common/context/workspace-context'
 
 import { lockWritableClient } from '../common/context/client-write'
 import { validate } from '../common/validation/validate'
@@ -56,7 +53,7 @@ export class AssignmentsService {
   ) {
     const record = await db.clientService.findFirst({
       where: {
-        workspaceId,
+        workspaceId: getWorkspaceId(),
         clientId,
         id,
       },
@@ -80,7 +77,7 @@ export class AssignmentsService {
     const records =
       await this.database.clientService.findMany({
         where: {
-          workspaceId,
+          workspaceId: getWorkspaceId(),
           clientId,
 
           ...(!query.includeArchived
@@ -138,7 +135,7 @@ export class AssignmentsService {
       if (request.brandId) {
         const brand = await tx.brand.findFirst({
           where: {
-            workspaceId,
+            workspaceId: getWorkspaceId(),
             clientId,
             id: request.brandId,
             archivedAt: null,
@@ -160,7 +157,7 @@ export class AssignmentsService {
         const member =
           await tx.workspaceMembership.findFirst({
             where: {
-              workspaceId,
+              workspaceId: getWorkspaceId(),
               userId: request.assignedTo,
               isActive: true,
 
@@ -216,13 +213,13 @@ export class AssignmentsService {
         assignedTo: request.assignedTo,
         notes: request.notes,
 
-        updatedBy: userId,
+        updatedBy: getUserId(),
       }
 
       const saved = id
         ? await tx.clientService.update({
             where: {
-              workspaceId_id: { workspaceId, id },
+              workspaceId_id: { workspaceId: getWorkspaceId(), id },
               clientId,
             },
 
@@ -231,10 +228,10 @@ export class AssignmentsService {
         : await tx.clientService.create({
             data: {
               ...data,
-              workspaceId,
+              workspaceId: getWorkspaceId(),
               clientId,
               subscriptionId: null,
-              createdBy: userId,
+              createdBy: getUserId(),
             },
           })
 
@@ -269,7 +266,7 @@ export class AssignmentsService {
 
       const saved = await tx.clientService.update({
         where: {
-          workspaceId_id: { workspaceId, id },
+          workspaceId_id: { workspaceId: getWorkspaceId(), id },
           clientId,
         },
 

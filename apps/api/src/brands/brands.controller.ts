@@ -7,15 +7,15 @@ import {
   Query,
   Body,
   Inject,
-  UseGuards,
+
 } from '@nestjs/common'
 
 import { BrandsService } from './brands.service'
-import { DevelopmentGuard } from '../common/context/development.guard'
+import { WorkspaceAccess } from '../common/context/workspace-access.decorator'
 import { success } from '../common/api-response'
 
 @Controller('clients/:clientId/brands')
-@UseGuards(DevelopmentGuard)
+@WorkspaceAccess()
 export class BrandsController {
   constructor(
     @Inject(BrandsService)

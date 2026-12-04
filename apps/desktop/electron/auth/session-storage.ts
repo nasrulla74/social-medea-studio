@@ -1,0 +1,87 @@
+import { app, safeStorage } from 'electron'
+import {
+  readFile,
+  writeFile,
+  rename,
+  rm,
+} from 'node:fs/promises'
+import path from 'node:path'
+
+function storagePath(): string {
+  return path.join(
+    app.getPath('userData'),
+    'auth-session.enc'
+  )
+}
+
+export function canPersistSession(): boolean {
+  if (!safeStorage.isEncryptionAvailable()) {
+    return false
+  }
+
+  if (
+    process.platform === 'linux' &&
+    safeStorage.getSelectedStorageBackend() === 'basic_text'
+  ) {
+    return false
+  }
+
+  return true
+}
+
+export async function clearStoredSession(): Promise<void> {
+  await rm(storagePath(), { force: true })
+  await rm(`${storagePath()}.tmp`, { force: true })
+}
+
+export async function storeRefreshToken(
+  token: string
+): Promise<boolean> {
+  if (!canPersistSession()) {
+    await clearStoredSession()
+    return false
+  }
+
+  const encrypted = safeStorage.encryptString(token)
+  const temporary = `${storagePath()}.tmp`
+
+  try {
+    await writeFile(temporary, encrypted, {
+      mode: 0o600,
+    })
+
+    await rename(temporary, storagePath())
+    return true
+  } finally {
+    await rm(temporary, { force: true })
+  }
+}
+
+export async function readRefreshToken():
+  Promise<string | null> {
+  if (!canPersistSession()) {
+    return null
+  }
+
+  try {
+    const encrypted = await readFile(storagePath())
+
+    const token = safeStorage.decryptString(encrypted)
+
+    if (!/^[A-Za-z0-9_-]{64}$/.test(token)) {
+      await clearStoredSession()
+      return null
+    }
+
+    return token
+  } catch (error) {
+    if (
+      (error as NodeJS.ErrnoException).code === 'ENOENT'
+    ) {
+      return null
+    }
+
+    await clearStoredSession()
+    return null
+  }
+}

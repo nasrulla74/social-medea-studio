@@ -29,7 +29,7 @@ async function bootstrap(): Promise<void> {
         'Accept',
         'Content-Type',
         'Authorization',
-        'X-Social-Medea-Client',
+        'X-Social-Medea-Client', 'X-Workspace-Id',
       ],
       credentials: false,
       maxAge: 600,

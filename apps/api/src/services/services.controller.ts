@@ -7,15 +7,15 @@ import {
   Query,
   Body,
   Inject,
-  UseGuards,
+
 } from '@nestjs/common'
 
 import { ServicesService } from './services.service'
-import { DevelopmentGuard } from '../common/context/development.guard'
+import { WorkspaceAccess } from '../common/context/workspace-access.decorator'
 import { success } from '../common/api-response'
 
 @Controller('services')
-@UseGuards(DevelopmentGuard)
+@WorkspaceAccess()
 export class ServicesController {
   constructor(
     @Inject(ServicesService)
@@ -69,7 +69,7 @@ export class ServicesController {
 }
 
 @Controller('service-packages')
-@UseGuards(DevelopmentGuard)
+@WorkspaceAccess()
 export class ServicePackagesController {
   constructor(
     @Inject(ServicesService)

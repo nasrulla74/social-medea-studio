@@ -17,9 +17,7 @@ import { ClientsRepository } from './clients.repository'
 import { mapClient } from './clients.mapper'
 import { mapContactSummary } from '../contacts/contacts.mapper'
 
-import {
-  DEVELOPMENT_WORKSPACE_ID as workspaceId,
-} from '../common/context/development.guard'
+import { getWorkspaceId } from '../common/context/workspace-context'
 
 @Injectable()
 export class ClientsOverviewService {
@@ -38,7 +36,7 @@ export class ClientsOverviewService {
       )
 
       const where = {
-        workspaceId,
+        workspaceId: getWorkspaceId(),
         clientId,
         archivedAt: null,
       }

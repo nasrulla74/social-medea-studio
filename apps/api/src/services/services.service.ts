@@ -10,10 +10,7 @@ import type { Prisma } from '@social-medea/database'
 import { DatabaseService } from '../database/database.service'
 import { WorkspaceCounterService } from '../database/workspace-counter.service'
 
-import {
-  DEVELOPMENT_WORKSPACE_ID as workspaceId,
-  DEVELOPMENT_USER_ID as userId,
-} from '../common/context/development.guard'
+import { getWorkspaceId, getUserId } from '../common/context/workspace-context'
 
 import { validate } from '../common/validation/validate'
 
@@ -51,7 +48,7 @@ export class ServicesService {
     const record = await db.service.findUnique({
       where: {
         workspaceId_id: {
-          workspaceId,
+          workspaceId: getWorkspaceId(),
           id,
         },
       },
@@ -74,7 +71,7 @@ export class ServicesService {
     const record = await db.servicePackage.findUnique({
       where: {
         workspaceId_id: {
-          workspaceId,
+          workspaceId: getWorkspaceId(),
           id,
         },
       },
@@ -117,7 +114,7 @@ export class ServicesService {
 
     const records = await this.database.service.findMany({
       where: {
-        workspaceId,
+        workspaceId: getWorkspaceId(),
 
         ...(!query.includeArchived
           ? { archivedAt: null }
@@ -166,26 +163,26 @@ export class ServicesService {
 
         isActive: request.isActive,
         tags: request.tags,
-        updatedBy: userId,
+        updatedBy: getUserId(),
       }
 
       const saved = id
         ? await tx.service.update({
             where: {
-              workspaceId_id: { workspaceId, id },
+              workspaceId_id: { workspaceId: getWorkspaceId(), id },
             },
             data,
           })
         : await tx.service.create({
             data: {
               ...data,
-              workspaceId,
+              workspaceId: getWorkspaceId(),
 
               code: await this.counters.next(
-                workspaceId, 'service', tx
+                getWorkspaceId(), 'service', tx
               ),
 
-              createdBy: userId,
+              createdBy: getUserId(),
             },
           })
 
@@ -208,7 +205,7 @@ export class ServicesService {
 
       const saved = await tx.service.update({
         where: {
-          workspaceId_id: { workspaceId, id },
+          workspaceId_id: { workspaceId: getWorkspaceId(), id },
         },
 
         data: {
@@ -227,7 +224,7 @@ export class ServicesService {
     const records =
       await this.database.servicePackage.findMany({
         where: {
-          workspaceId,
+          workspaceId: getWorkspaceId(),
 
           ...(!query.includeArchived
             ? { archivedAt: null }
@@ -273,7 +270,7 @@ export class ServicesService {
 
       const available = await tx.service.count({
         where: {
-          workspaceId,
+          workspaceId: getWorkspaceId(),
           id: { in: serviceIds },
           isActive: true,
           archivedAt: null,
@@ -296,39 +293,39 @@ export class ServicesService {
         billingCycle: request.billingCycle,
         isActive: request.isActive,
         tags: request.tags,
-        updatedBy: userId,
+        updatedBy: getUserId(),
       }
 
       const saved = id
         ? await tx.servicePackage.update({
             where: {
-              workspaceId_id: { workspaceId, id },
+              workspaceId_id: { workspaceId: getWorkspaceId(), id },
             },
             data,
           })
         : await tx.servicePackage.create({
             data: {
               ...data,
-              workspaceId,
+              workspaceId: getWorkspaceId(),
 
               code: await this.counters.next(
-                workspaceId, 'package', tx
+                getWorkspaceId(), 'package', tx
               ),
 
-              createdBy: userId,
+              createdBy: getUserId(),
             },
           })
 
       await tx.servicePackageItem.deleteMany({
         where: {
-          workspaceId,
+          workspaceId: getWorkspaceId(),
           packageId: saved.id,
         },
       })
 
       await tx.servicePackageItem.createMany({
         data: request.items.map(item => ({
-          workspaceId,
+          workspaceId: getWorkspaceId(),
           packageId: saved.id,
           serviceId: item.serviceId,
           quantity: item.quantity,
@@ -360,7 +357,7 @@ export class ServicesService {
 
       const saved = await tx.servicePackage.update({
         where: {
-          workspaceId_id: { workspaceId, id },
+          workspaceId_id: { workspaceId: getWorkspaceId(), id },
         },
 
         data: {

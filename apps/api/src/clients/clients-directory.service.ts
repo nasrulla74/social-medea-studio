@@ -20,9 +20,7 @@ import type {
 
 import { DatabaseService } from '../database/database.service'
 
-import {
-  DEVELOPMENT_WORKSPACE_ID as workspaceId,
-} from '../common/context/development.guard'
+import { getWorkspaceId } from '../common/context/workspace-context'
 
 import { parseClientQuery } from './client-query.parser'
 import { mapClient } from './clients.mapper'
@@ -57,7 +55,7 @@ export class ClientsDirectoryService {
     }
 
     const where: Prisma.ClientWhereInput = {
-      workspaceId,
+      workspaceId: getWorkspaceId(),
     }
 
     if (!query.includeArchived) {
@@ -193,7 +191,7 @@ export class ClientsDirectoryService {
 
   async statistics(): Promise<ClientStatistics> {
     const visible = {
-      workspaceId,
+      workspaceId: getWorkspaceId(),
       archivedAt: null,
       client: {
         archivedAt: null,
@@ -212,19 +210,19 @@ export class ClientsDirectoryService {
       Promise.all([
       tx.client.groupBy({
         by: ['status'],
-        where: { workspaceId },
+        where: { workspaceId: getWorkspaceId() },
         _count: { _all: true },
       }),
 
       tx.client.groupBy({
         by: ['type'],
-        where: { workspaceId },
+        where: { workspaceId: getWorkspaceId() },
         _count: { _all: true },
       }),
 
       tx.client.groupBy({
         by: ['industry'],
-        where: { workspaceId },
+        where: { workspaceId: getWorkspaceId() },
         _count: { _all: true },
       }),
 

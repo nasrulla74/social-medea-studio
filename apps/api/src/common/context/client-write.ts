@@ -5,9 +5,7 @@ import {
 
 import type { Prisma } from '@social-medea/database'
 
-import {
-  DEVELOPMENT_WORKSPACE_ID as workspaceId,
-} from './development.guard'
+import { getWorkspaceId } from './workspace-context'
 
 export async function lockWritableClient(
   tx: Prisma.TransactionClient,
@@ -16,14 +14,14 @@ export async function lockWritableClient(
   await tx.$queryRaw`
     SELECT id FROM clients
     WHERE id = ${clientId}
-      AND "workspaceId" = ${workspaceId}
+      AND "workspaceId" = ${getWorkspaceId()}
     FOR UPDATE
   `
 
   const client = await tx.client.findUnique({
     where: {
       workspaceId_id: {
-        workspaceId,
+        workspaceId: getWorkspaceId(),
         id: clientId,
       },
     },

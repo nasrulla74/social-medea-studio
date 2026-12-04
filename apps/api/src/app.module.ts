@@ -1,3 +1,4 @@
+import { AuthModule } from './auth/auth.module'
 import { SubscriptionsModule } from './subscriptions/subscriptions.module'
 import { ServicesModule } from './services/services.module'
 import { SocialAccountsModule } from './social-accounts/social-accounts.module'
@@ -12,6 +13,7 @@ import { ClientsModule } from './clients/clients.module'
 @Module({
   imports: [
     DatabaseModule,
+    AuthModule,
     ClientsModule,
     ContactsModule,
     BrandsModule,

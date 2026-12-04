@@ -1,5 +1,6 @@
+import { getActiveWorkspaceId } from '@/features/auth/context/active-workspace'
+
 import {
-  HttpClient,
   HttpClientError,
 } from '@social-medea/api-client'
 
@@ -143,36 +144,39 @@ function normalizeError(error: unknown): ClientServiceError {
 }
 
 export class ApiClientService implements ClientService {
-  private readonly http: HttpClient
-
-  constructor(baseUrl: string) {
-    this.http = new HttpClient({
-      baseUrl,
-      timeoutMs: 15000,
-    })
-  }
-
   private async request<T>(
     method: Method,
     path: string,
     body?: unknown
   ): Promise<T> {
     try {
-      const response = await this.http.request<unknown>(
-        path,
-        {
-          method,
-          credentials: 'omit',
-          headers: {
-            'X-Social-Medea-Client': 'desktop',
-          },
-          ...(method !== 'GET'
-            ? { body: JSON.stringify(body ?? {}) }
-            : {}),
-        }
-      )
+      if (!window.desktopBusiness) {
+        throw new ClientServiceError(
+          'SERVICE_UNAVAILABLE',
+          'Desktop API bridge is unavailable.'
+        )
+      }
 
-      const result = object(response)
+      const response = await window.desktopBusiness.request({
+        method,
+        path,
+        workspaceId: getActiveWorkspaceId(),
+        ...(method !== 'GET' ? { body: body ?? {} } : {}),
+      })
+
+      if (response.status === 401) {
+        window.dispatchEvent(new Event('auth:expired'))
+      }
+
+      if (response.status < 200 || response.status >= 300) {
+        throw new HttpClientError(
+          `API request failed (${response.status})`,
+          response.status,
+          response.body
+        )
+      }
+
+      const result = object(response.body)
 
       if (
         result.success !== true ||

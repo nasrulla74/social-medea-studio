@@ -5,7 +5,8 @@ import { ClientsController } from './clients.controller'
 import { ClientsRepository } from './clients.repository'
 import { ClientsDirectoryService } from './clients-directory.service'
 import { ClientsLifecycleService } from './clients-lifecycle.service'
-import { DevelopmentGuard } from '../common/context/development.guard'
+import { WorkspaceGuard } from '../common/context/workspace.guard'
+import { WorkspaceInterceptor } from '../common/context/workspace.interceptor'
 
 @Module({
   controllers: [ClientsController],
@@ -15,7 +16,8 @@ import { DevelopmentGuard } from '../common/context/development.guard'
     ClientsDirectoryService,
     ClientsLifecycleService,
     ClientsOverviewService,
-    DevelopmentGuard,
+    WorkspaceGuard,
+    WorkspaceInterceptor,
   ],
 
   exports: [

@@ -3,7 +3,8 @@ import { Module } from '@nestjs/common'
 import { ClientsModule } from '../clients/clients.module'
 import { BrandsModule } from '../brands/brands.module'
 
-import { DevelopmentGuard } from '../common/context/development.guard'
+import { WorkspaceGuard } from '../common/context/workspace.guard'
+import { WorkspaceInterceptor } from '../common/context/workspace.interceptor'
 import { SocialAccountsController } from './social-accounts.controller'
 import { SocialAccountsService } from './social-accounts.service'
 
@@ -19,7 +20,8 @@ import { SocialAccountsService } from './social-accounts.service'
 
   providers: [
     SocialAccountsService,
-    DevelopmentGuard,
+    WorkspaceGuard,
+    WorkspaceInterceptor,
   ],
 
   exports: [

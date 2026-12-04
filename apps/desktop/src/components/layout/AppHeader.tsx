@@ -1,5 +1,8 @@
+import { useAuth } from '@/features/auth/context/auth-context'
+
 import {
   ChevronRight,
+  LogOut,
   Layers,
   Moon,
   Sun,
@@ -19,13 +22,32 @@ export function AppHeader({
   resolvedTheme,
   onToggleTheme,
 }: AppHeaderProps) {
+  const auth = useAuth()
   const isDark = resolvedTheme === 'dark'
 
   return (
     <header className="studio-header">
       <div className="studio-breadcrumb">
         <Layers size={15} strokeWidth={1.7} />
-        <span>Workspace</span>
+        {auth && auth.user.workspaces.length > 1 ? (
+          <select
+            aria-label="Active workspace"
+            title="Switch workspace"
+            value={auth.workspace.id}
+            onChange={event => {
+              void auth.selectWorkspace(event.target.value)
+            }}
+            className="max-w-[220px] rounded border bg-background px-2 py-1 text-xs"
+          >
+            {auth.user.workspaces.map(workspace => (
+              <option key={workspace.id} value={workspace.id}>
+                {workspace.name}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <span>{auth?.workspace.name ?? 'Workspace'}</span>
+        )}
         <ChevronRight size={13} strokeWidth={1.7} />
         <span className="studio-breadcrumb-active">
           {activePage}
@@ -37,7 +59,7 @@ export function AppHeader({
           variant="secondary"
           className="rounded-sm px-2 py-0.5 text-[10px] font-normal"
         >
-          Development
+          {auth ? auth.workspace.role : 'Development'}
         </Badge>
 
         <IconButton
@@ -54,10 +76,17 @@ export function AppHeader({
 
         <div
           className="studio-header-avatar"
-          title="Agency Administrator"
+          title={auth?.user.name ?? 'Agency Administrator'}
         >
-          A
+          {auth?.user.name.charAt(0).toUpperCase() || 'A'}
         </div>
+        {auth && (
+          <IconButton
+            icon={LogOut}
+            label="Sign out"
+            onClick={() => void auth.logout()}
+          />
+        )}
       </div>
     </header>
   )

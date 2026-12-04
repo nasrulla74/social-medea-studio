@@ -3,7 +3,8 @@ import { Module } from '@nestjs/common'
 import { ClientsModule } from '../clients/clients.module'
 import { ServicesModule } from '../services/services.module'
 
-import { DevelopmentGuard } from '../common/context/development.guard'
+import { WorkspaceGuard } from '../common/context/workspace.guard'
+import { WorkspaceInterceptor } from '../common/context/workspace.interceptor'
 
 import { AssignmentsController } from './assignments.controller'
 import { SubscriptionsController } from './subscriptions.controller'
@@ -25,7 +26,8 @@ import { SubscriptionsService } from './subscriptions.service'
   providers: [
     AssignmentsService,
     SubscriptionsService,
-    DevelopmentGuard,
+    WorkspaceGuard,
+    WorkspaceInterceptor,
   ],
 
   exports: [

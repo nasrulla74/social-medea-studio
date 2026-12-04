@@ -51,6 +51,8 @@ model User {
 
   memberships WorkspaceMembership[]
 
+  sessions AuthSession[]
+
   @@map("users")
 }
 
@@ -548,4 +550,36 @@ model ClientService {
   @@index([workspaceId, subscriptionId])
   @@index([workspaceId, archivedAt])
   @@map("client_services")
+}
+
+// ======================================================
+// AUTHENTICATION
+// ======================================================
+
+model AuthSession {
+  id               String    @id @default(uuid())
+  userId           String
+  refreshTokenHash String    @unique
+  deviceName       String?
+  createdAt        DateTime  @default(now())
+  lastUsedAt       DateTime  @default(now())
+  expiresAt        DateTime
+  revokedAt        DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+  @@map("auth_sessions")
+}
+
+model AuthLoginAttempt {
+  key          String    @id
+  attemptCount Int       @default(0)
+  windowStart  DateTime  @default(now())
+  blockedUntil DateTime?
+  updatedAt    DateTime  @updatedAt
+
+  @@index([updatedAt])
+  @@map("auth_login_attempts")
 }

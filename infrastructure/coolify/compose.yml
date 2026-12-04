@@ -59,6 +59,7 @@ services:
       PORT: 3001
       DATABASE_URL: ${DATABASE_URL:?Database URL required}
       ENABLE_DEVELOPMENT_API: "false"
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?Authentication secret required}
 
     expose:
       - "3001"

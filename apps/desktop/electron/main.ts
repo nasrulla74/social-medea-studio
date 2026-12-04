@@ -1,4 +1,9 @@
-import { app, BrowserWindow } from 'electron';
+import {
+  app,
+  BrowserWindow,
+} from 'electron';
+
+import { registerAuthIPC } from './auth/auth-ipc';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 
@@ -168,4 +173,36 @@ app.on('activate', () => {
   }
 });
 
-app.whenReady().then(createWindow);
+app.whenReady().then(() => {
+  registerAuthIPC(event => {
+    if (
+      !win ||
+      win.isDestroyed() ||
+      event.sender !== win.webContents ||
+      !event.senderFrame ||
+      event.senderFrame !== win.webContents.mainFrame
+    ) {
+      return false;
+    }
+
+    try {
+      const senderURL = new URL(event.senderFrame.url);
+
+      if (VITE_DEV_SERVER_URL) {
+        return senderURL.origin ===
+          new URL(VITE_DEV_SERVER_URL).origin;
+      }
+
+      senderURL.hash = '';
+      senderURL.search = '';
+
+      return senderURL.href === pathToFileURL(
+        path.join(RENDERER_DIST, 'index.html')
+      ).href;
+    } catch {
+      return false;
+    }
+  });
+
+  createWindow();
+});

@@ -12,10 +12,7 @@ import { DatabaseService } from '../database/database.service'
 import { WorkspaceCounterService } from '../database/workspace-counter.service'
 import { ClientsRepository } from '../clients/clients.repository'
 
-import {
-  DEVELOPMENT_WORKSPACE_ID as workspaceId,
-  DEVELOPMENT_USER_ID as userId,
-} from '../common/context/development.guard'
+import { getWorkspaceId, getUserId } from '../common/context/workspace-context'
 
 import { lockWritableClient } from '../common/context/client-write'
 import { validate } from '../common/validation/validate'
@@ -48,7 +45,7 @@ export class BrandsService {
   ) {
     const brand = await db.brand.findFirst({
       where: {
-        workspaceId,
+        workspaceId: getWorkspaceId(),
         clientId,
         id,
       },
@@ -71,7 +68,7 @@ export class BrandsService {
 
     const records = await this.database.brand.findMany({
       where: {
-        workspaceId,
+        workspaceId: getWorkspaceId(),
         clientId,
         ...(!query.includeArchived
           ? { archivedAt: null }
@@ -99,7 +96,7 @@ export class BrandsService {
   ) {
     await tx.socialAccount.updateMany({
       where: {
-        workspaceId,
+        workspaceId: getWorkspaceId(),
         clientId,
         brandId,
         publishingEnabled: true,
@@ -107,7 +104,7 @@ export class BrandsService {
 
       data: {
         publishingEnabled: false,
-        updatedBy: userId,
+        updatedBy: getUserId(),
       },
     })
   }
@@ -224,13 +221,13 @@ export class BrandsService {
 
         isPrimary: request.isPrimary,
         tags: [...new Set(request.tags)],
-        updatedBy: userId,
+        updatedBy: getUserId(),
       }
 
       if (request.isPrimary) {
         await tx.brand.updateMany({
           where: {
-            workspaceId,
+            workspaceId: getWorkspaceId(),
             clientId,
             isPrimary: true,
             ...(id ? { id: { not: id } } : {}),
@@ -238,7 +235,7 @@ export class BrandsService {
 
           data: {
             isPrimary: false,
-            updatedBy: userId,
+            updatedBy: getUserId(),
           },
         })
       }
@@ -246,7 +243,7 @@ export class BrandsService {
       const saved = id
         ? await tx.brand.update({
             where: {
-              workspaceId_id: { workspaceId, id },
+              workspaceId_id: { workspaceId: getWorkspaceId(), id },
               clientId,
             },
             data,
@@ -254,15 +251,15 @@ export class BrandsService {
         : await tx.brand.create({
             data: {
               ...data,
-              workspaceId,
+              workspaceId: getWorkspaceId(),
               clientId,
 
               code: await this.counters.next(
-                workspaceId, 'brand', tx
+                getWorkspaceId(), 'brand', tx
               ),
 
               audiences: [],
-              createdBy: userId,
+              createdBy: getUserId(),
             },
           })
 
@@ -292,16 +289,16 @@ export class BrandsService {
 
       const saved = await tx.brand.update({
         where: {
-          workspaceId_id: { workspaceId, id },
+          workspaceId_id: { workspaceId: getWorkspaceId(), id },
           clientId,
         },
 
         data: {
           status: archived ? 'archived' : 'inactive',
           archivedAt: archived ? new Date() : null,
-          archivedBy: archived ? userId : null,
+          archivedBy: archived ? getUserId() : null,
           isPrimary: false,
-          updatedBy: userId,
+          updatedBy: getUserId(),
         },
       })
 

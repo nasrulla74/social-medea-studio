@@ -9,10 +9,7 @@ import type { Prisma } from '@social-medea/database'
 import { DatabaseService } from '../database/database.service'
 import { ClientsRepository } from './clients.repository'
 
-import {
-  DEVELOPMENT_WORKSPACE_ID as workspaceId,
-  DEVELOPMENT_USER_ID as userId,
-} from '../common/context/development.guard'
+import { getWorkspaceId, getUserId } from '../common/context/workspace-context'
 
 import { validate } from '../common/validation/validate'
 
@@ -38,14 +35,14 @@ export class ClientsLifecycleService {
   ) {
     await tx.socialAccount.updateMany({
       where: {
-        workspaceId,
+        workspaceId: getWorkspaceId(),
         clientId,
         publishingEnabled: true,
       },
 
       data: {
         publishingEnabled: false,
-        updatedBy: userId,
+        updatedBy: getUserId(),
       },
     })
   }
@@ -61,14 +58,14 @@ export class ClientsLifecycleService {
 
       const result = await tx.client.updateMany({
         where: {
-          workspaceId,
+          workspaceId: getWorkspaceId(),
           id,
           archivedAt: null,
         },
 
         data: {
           status: request.status,
-          updatedBy: userId,
+          updatedBy: getUserId(),
         },
       })
 
@@ -95,7 +92,7 @@ export class ClientsLifecycleService {
 
       await tx.client.updateMany({
         where: {
-          workspaceId,
+          workspaceId: getWorkspaceId(),
           id,
           archivedAt: null,
         },
@@ -103,8 +100,8 @@ export class ClientsLifecycleService {
         data: {
           status: 'archived',
           archivedAt: new Date(),
-          archivedBy: userId,
-          updatedBy: userId,
+          archivedBy: getUserId(),
+          updatedBy: getUserId(),
         },
       })
 
@@ -125,7 +122,7 @@ export class ClientsLifecycleService {
 
       const result = await tx.client.updateMany({
         where: {
-          workspaceId,
+          workspaceId: getWorkspaceId(),
           id,
           status: 'archived',
         },
@@ -134,7 +131,7 @@ export class ClientsLifecycleService {
           status: request.status,
           archivedAt: null,
           archivedBy: null,
-          updatedBy: userId,
+          updatedBy: getUserId(),
         },
       })
 

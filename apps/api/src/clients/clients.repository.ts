@@ -11,10 +11,7 @@ import { Prisma } from '@social-medea/database'
 import { DatabaseService } from '../database/database.service'
 import { WorkspaceCounterService } from '../database/workspace-counter.service'
 
-import {
-  DEVELOPMENT_WORKSPACE_ID as workspaceId,
-  DEVELOPMENT_USER_ID as userId,
-} from '../common/context/development.guard'
+import { getWorkspaceId, getUserId } from '../common/context/workspace-context'
 
 import { validate } from '../common/validation/validate'
 
@@ -40,7 +37,7 @@ export class ClientsRepository {
     const client = await db.client.findUnique({
       where: {
         workspaceId_id: {
-          workspaceId,
+          workspaceId: getWorkspaceId(),
           id,
         },
       },
@@ -66,7 +63,7 @@ export class ClientsRepository {
       await db.workspaceMembership.findUnique({
         where: {
           workspaceId_userId: {
-            workspaceId,
+            workspaceId: getWorkspaceId(),
             userId: accountManagerId,
           },
         },
@@ -97,7 +94,7 @@ export class ClientsRepository {
       )
 
       const code = await this.counters.next(
-        workspaceId,
+        getWorkspaceId(),
         'client',
         tx
       )
@@ -105,7 +102,7 @@ export class ClientsRepository {
       return tx.client.create({
         data: {
           ...fields,
-          workspaceId,
+          workspaceId: getWorkspaceId(),
           code,
           status: 'lead',
 
@@ -119,8 +116,8 @@ export class ClientsRepository {
             ? new Date(onboardingDate)
             : null,
 
-          createdBy: userId,
-          updatedBy: userId,
+          createdBy: getUserId(),
+          updatedBy: getUserId(),
         },
       })
     })
@@ -152,7 +149,7 @@ export class ClientsRepository {
 
       return tx.client.update({
         where: {
-          workspaceId_id: { workspaceId, id },
+          workspaceId_id: { workspaceId: getWorkspaceId(), id },
           archivedAt: null,
         },
 
@@ -178,7 +175,7 @@ export class ClientsRepository {
               }
             : {}),
 
-          updatedBy: userId,
+          updatedBy: getUserId(),
         },
       })
     })

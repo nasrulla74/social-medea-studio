@@ -7,16 +7,16 @@ import {
   Query,
   Body,
   Inject,
-  UseGuards,
+
 } from '@nestjs/common'
 
 import { ContactsService } from './contacts.service'
 import { mapContact } from './contacts.mapper'
-import { DevelopmentGuard } from '../common/context/development.guard'
+import { WorkspaceAccess } from '../common/context/workspace-access.decorator'
 import { success } from '../common/api-response'
 
 @Controller('clients/:clientId/contacts')
-@UseGuards(DevelopmentGuard)
+@WorkspaceAccess()
 export class ContactsController {
   constructor(
     @Inject(ContactsService)

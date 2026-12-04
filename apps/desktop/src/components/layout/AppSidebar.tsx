@@ -1,3 +1,5 @@
+import { useAuth } from '@/features/auth/context/auth-context'
+
 import {
   PanelLeftClose,
   PanelLeftOpen,
@@ -24,6 +26,8 @@ export function AppSidebar({
   activePage,
   onNavigate,
 }: AppSidebarProps) {
+  const auth = useAuth()
+
   const {
     collapsed,
     toggleCollapsed,
@@ -113,29 +117,29 @@ export function AppSidebar({
               <div
                 className="studio-sidebar-profile"
                 role="group"
-                aria-label="Agency Administrator"
+                aria-label={auth?.user.name ?? 'Agency Administrator'}
                 tabIndex={collapsed ? 0 : -1}
               />
             }
           >
             <div className="studio-sidebar-avatar" aria-hidden="true">
-              A
+              {auth?.user.name.charAt(0).toUpperCase() || 'A'}
             </div>
 
             {!collapsed && (
               <div className="studio-sidebar-profile-text">
                 <div className="studio-sidebar-profile-name">
-                  Agency Admin
+                  {auth?.user.name ?? 'Agency Admin'}
                 </div>
                 <div className="studio-sidebar-profile-role">
-                  Administrator
+                  {auth?.workspace.role ?? 'Administrator'}
                 </div>
               </div>
             )}
           </TooltipTrigger>
 
           <TooltipContent side="right" sideOffset={8}>
-            Agency Administrator
+            {auth?.user.name ?? 'Agency Administrator'}
           </TooltipContent>
         </Tooltip>
       </div>

@@ -11,10 +11,7 @@ import { z } from 'zod'
 import { DatabaseService } from '../database/database.service'
 import { ClientsRepository } from '../clients/clients.repository'
 
-import {
-  DEVELOPMENT_WORKSPACE_ID as workspaceId,
-  DEVELOPMENT_USER_ID as userId,
-} from '../common/context/development.guard'
+import { getWorkspaceId, getUserId } from '../common/context/workspace-context'
 
 import { validate } from '../common/validation/validate'
 import { contactSchema } from '../common/validation/contact.schema'
@@ -47,7 +44,7 @@ export class ContactsService {
       SELECT id
       FROM clients
       WHERE id = ${clientId}
-        AND "workspaceId" = ${workspaceId}
+        AND "workspaceId" = ${getWorkspaceId()}
       FOR UPDATE
     `
 
@@ -68,7 +65,7 @@ export class ContactsService {
   ) {
     const contact = await db.clientContact.findFirst({
       where: {
-        workspaceId,
+        workspaceId: getWorkspaceId(),
         clientId,
         id: contactId,
       },
@@ -102,7 +99,7 @@ export class ContactsService {
   ) {
     await tx.clientContact.updateMany({
       where: {
-        workspaceId,
+        workspaceId: getWorkspaceId(),
         clientId,
         isPrimary: true,
         ...(exceptId ? {
@@ -112,7 +109,7 @@ export class ContactsService {
 
       data: {
         isPrimary: false,
-        updatedBy: userId,
+        updatedBy: getUserId(),
       },
     })
   }
@@ -124,7 +121,7 @@ export class ContactsService {
 
     return this.database.clientContact.findMany({
       where: {
-        workspaceId,
+        workspaceId: getWorkspaceId(),
         clientId,
         ...(!query.includeArchived
           ? { archivedAt: null }
@@ -159,10 +156,10 @@ export class ContactsService {
       return tx.clientContact.create({
         data: {
           ...request,
-          workspaceId,
+          workspaceId: getWorkspaceId(),
           clientId,
-          createdBy: userId,
-          updatedBy: userId,
+          createdBy: getUserId(),
+          updatedBy: getUserId(),
         },
       })
     })
@@ -193,7 +190,7 @@ export class ContactsService {
       return tx.clientContact.update({
         where: {
           workspaceId_id: {
-            workspaceId,
+            workspaceId: getWorkspaceId(),
             id: contactId,
           },
           clientId,
@@ -201,7 +198,7 @@ export class ContactsService {
 
         data: {
           ...request,
-          updatedBy: userId,
+          updatedBy: getUserId(),
         },
       })
     })
@@ -234,7 +231,7 @@ export class ContactsService {
       return tx.clientContact.update({
         where: {
           workspaceId_id: {
-            workspaceId,
+            workspaceId: getWorkspaceId(),
             id: contactId,
           },
           clientId,
@@ -242,7 +239,7 @@ export class ContactsService {
 
         data: {
           isPrimary: true,
-          updatedBy: userId,
+          updatedBy: getUserId(),
         },
       })
     })
@@ -267,7 +264,7 @@ export class ContactsService {
       return tx.clientContact.update({
         where: {
           workspaceId_id: {
-            workspaceId,
+            workspaceId: getWorkspaceId(),
             id: contactId,
           },
           clientId,
@@ -280,7 +277,7 @@ export class ContactsService {
             ? { isPrimary: false }
             : {}),
 
-          updatedBy: userId,
+          updatedBy: getUserId(),
         },
       })
     })
@@ -302,7 +299,7 @@ export class ContactsService {
       return tx.clientContact.update({
         where: {
           workspaceId_id: {
-            workspaceId,
+            workspaceId: getWorkspaceId(),
             id: contactId,
           },
           clientId,
@@ -312,8 +309,8 @@ export class ContactsService {
           isActive: false,
           isPrimary: false,
           archivedAt: new Date(),
-          archivedBy: userId,
-          updatedBy: userId,
+          archivedBy: getUserId(),
+          updatedBy: getUserId(),
         },
       })
     })
@@ -340,7 +337,7 @@ export class ContactsService {
       return tx.clientContact.update({
         where: {
           workspaceId_id: {
-            workspaceId,
+            workspaceId: getWorkspaceId(),
             id: contactId,
           },
           clientId,
@@ -351,7 +348,7 @@ export class ContactsService {
           isPrimary: false,
           archivedAt: null,
           archivedBy: null,
-          updatedBy: userId,
+          updatedBy: getUserId(),
         },
       })
     })

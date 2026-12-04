@@ -1,7 +1,8 @@
 import { Module } from '@nestjs/common'
 
 import { ClientsModule } from '../clients/clients.module'
-import { DevelopmentGuard } from '../common/context/development.guard'
+import { WorkspaceGuard } from '../common/context/workspace.guard'
+import { WorkspaceInterceptor } from '../common/context/workspace.interceptor'
 
 import { ContactsController } from './contacts.controller'
 import { ContactsService } from './contacts.service'
@@ -13,7 +14,8 @@ import { ContactsService } from './contacts.service'
 
   providers: [
     ContactsService,
-    DevelopmentGuard,
+    WorkspaceGuard,
+    WorkspaceInterceptor,
   ],
 
   exports: [ContactsService],

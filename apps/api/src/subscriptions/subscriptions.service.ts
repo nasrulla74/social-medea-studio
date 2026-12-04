@@ -11,10 +11,7 @@ import { DatabaseService } from '../database/database.service'
 import { ClientsRepository } from '../clients/clients.repository'
 import { ServicesService } from '../services/services.service'
 
-import {
-  DEVELOPMENT_WORKSPACE_ID as workspaceId,
-  DEVELOPMENT_USER_ID as userId,
-} from '../common/context/development.guard'
+import { getWorkspaceId, getUserId } from '../common/context/workspace-context'
 
 import { lockWritableClient } from '../common/context/client-write'
 import { validate } from '../common/validation/validate'
@@ -59,7 +56,7 @@ export class SubscriptionsService {
     const record =
       await db.clientSubscription.findFirst({
         where: {
-          workspaceId,
+          workspaceId: getWorkspaceId(),
           clientId,
           id,
         },
@@ -83,7 +80,7 @@ export class SubscriptionsService {
     const records =
       await this.database.clientSubscription.findMany({
         where: {
-          workspaceId,
+          workspaceId: getWorkspaceId(),
           clientId,
 
           ...(!query.includeArchived
@@ -159,7 +156,7 @@ export class SubscriptionsService {
 
         const available = await tx.service.count({
           where: {
-            workspaceId,
+            workspaceId: getWorkspaceId(),
             id: { in: serviceIds },
             isActive: true,
             archivedAt: null,
@@ -215,13 +212,13 @@ export class SubscriptionsService {
             : request.autoRenew,
 
         notes: request.notes,
-        updatedBy: userId,
+        updatedBy: getUserId(),
       }
 
       const saved = id
         ? await tx.clientSubscription.update({
             where: {
-              workspaceId_id: { workspaceId, id },
+              workspaceId_id: { workspaceId: getWorkspaceId(), id },
               clientId,
             },
 
@@ -230,9 +227,9 @@ export class SubscriptionsService {
         : await tx.clientSubscription.create({
             data: {
               ...data,
-              workspaceId,
+              workspaceId: getWorkspaceId(),
               clientId,
-              createdBy: userId,
+              createdBy: getUserId(),
             },
           })
 
@@ -260,7 +257,7 @@ export class SubscriptionsService {
       const saved =
         await tx.clientSubscription.update({
           where: {
-            workspaceId_id: { workspaceId, id },
+            workspaceId_id: { workspaceId: getWorkspaceId(), id },
             clientId,
           },
 
@@ -280,7 +277,7 @@ export class SubscriptionsService {
       if (archived) {
         await tx.clientService.updateMany({
           where: {
-            workspaceId,
+            workspaceId: getWorkspaceId(),
             clientId,
             subscriptionId: id,
             archivedAt: null,
@@ -289,7 +286,7 @@ export class SubscriptionsService {
           data: {
             status: 'cancelled',
             autoRenew: false,
-            updatedBy: userId,
+            updatedBy: getUserId(),
           },
         })
       }

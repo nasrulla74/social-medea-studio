@@ -6,10 +6,7 @@ import {
 import type { Prisma } from '@social-medea/database'
 import { z } from 'zod'
 
-import {
-  DEVELOPMENT_WORKSPACE_ID as workspaceId,
-  DEVELOPMENT_USER_ID as userId,
-} from '../common/context/development.guard'
+import { getWorkspaceId, getUserId } from '../common/context/workspace-context'
 
 export const serviceListSchema = z.strictObject({
   includeArchived: z.enum(['true', 'false'])
@@ -22,7 +19,7 @@ export async function lockServiceWorkspace(
 ) {
   const rows = await tx.$queryRaw<{ id: string }[]>`
     SELECT id FROM workspaces
-    WHERE id = ${workspaceId}
+    WHERE id = ${getWorkspaceId()}
       AND "isActive" = true
     FOR UPDATE
   `
@@ -49,7 +46,7 @@ export function ensureEditable(record: {
 export function archiveData(archived: boolean) {
   return {
     archivedAt: archived ? new Date() : null,
-    archivedBy: archived ? userId : null,
-    updatedBy: userId,
+    archivedBy: archived ? getUserId() : null,
+    updatedBy: getUserId(),
   }
 }
