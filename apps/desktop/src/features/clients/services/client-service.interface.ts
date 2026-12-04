@@ -1,4 +1,13 @@
 import type {
+  ClientContact,
+} from '@social-medea/shared-types'
+
+import type {
+  CreateContactRequest,
+  UpdateContactRequest,
+} from '../schemas/contact.schema'
+
+import type {
   EntityId,
   Client,
   ClientDirectoryItem,
@@ -45,4 +54,46 @@ export interface ClientService {
     id: EntityId,
     request: RestoreClientRequest
   ): Promise<Client>
+
+  listContacts(
+    clientId: EntityId,
+    includeArchived?: boolean
+  ): Promise<ClientContact[]>
+
+  getContact(
+    clientId: EntityId,
+    contactId: EntityId
+  ): Promise<ClientContact>
+
+  createContact(
+    clientId: EntityId,
+    request: CreateContactRequest
+  ): Promise<ClientContact>
+
+  updateContact(
+    clientId: EntityId,
+    contactId: EntityId,
+    request: UpdateContactRequest
+  ): Promise<ClientContact>
+
+  setPrimaryContact(
+    clientId: EntityId,
+    contactId: EntityId
+  ): Promise<ClientContact>
+
+  setContactActive(
+    clientId: EntityId,
+    contactId: EntityId,
+    isActive: boolean
+  ): Promise<ClientContact>
+
+  archiveContact(
+    clientId: EntityId,
+    contactId: EntityId
+  ): Promise<ClientContact>
+
+  restoreContact(
+    clientId: EntityId,
+    contactId: EntityId
+  ): Promise<ClientContact>
 }

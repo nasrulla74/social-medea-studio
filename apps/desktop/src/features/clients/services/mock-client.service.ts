@@ -1,3 +1,16 @@
+import type {
+  ClientContact,
+} from '@social-medea/shared-types'
+
+import {
+  contactSchema,
+} from '../schemas/contact.schema'
+
+import type {
+  CreateContactRequest,
+  UpdateContactRequest,
+} from '../schemas/contact.schema'
+
 import { z } from 'zod'
 
 import {
@@ -357,6 +370,304 @@ export class MockClientService implements ClientService {
     this.touch(client)
 
     return structuredClone(client)
+  }
+
+
+  private findContact(
+    clientId: EntityId,
+    contactId: EntityId
+  ): ClientContact {
+    this.findClient(clientId)
+
+    const contact = this.relations.contacts.find(
+      (item) =>
+        item.id === contactId &&
+        item.clientId === clientId &&
+        item.workspaceId === MOCK_WORKSPACE_ID
+    )
+
+    if (!contact) {
+      throw new ClientServiceError(
+        'NOT_FOUND',
+        'Contact could not be found.'
+      )
+    }
+
+    return contact
+  }
+
+  private ensureContactNotArchived(
+    contact: ClientContact
+  ): void {
+    if (contact.archivedAt !== null) {
+      throw new ClientServiceError(
+        'RESOURCE_ARCHIVED',
+        'Restore this contact before making changes.'
+      )
+    }
+  }
+
+  private touchContact(
+    contact: ClientContact
+  ): void {
+    contact.updatedAt = new Date().toISOString()
+    contact.updatedBy = MOCK_ADMIN_ID
+  }
+
+  private assignPrimaryContact(
+    contact: ClientContact
+  ): void {
+    if (
+      !contact.isActive ||
+      contact.archivedAt !== null
+    ) {
+      throw new ClientServiceError(
+        'INVALID_STATUS_TRANSITION',
+        'Only active contacts can be primary contacts.'
+      )
+    }
+
+    for (const item of this.relations.contacts) {
+      if (
+        item.clientId === contact.clientId &&
+        item.workspaceId === contact.workspaceId &&
+        item.id !== contact.id &&
+        item.isPrimary
+      ) {
+        item.isPrimary = false
+        this.touchContact(item)
+      }
+    }
+
+    contact.isPrimary = true
+    this.touchContact(contact)
+  }
+
+  async listContacts(
+    clientId: EntityId,
+    includeArchived = false
+  ): Promise<ClientContact[]> {
+    this.findClient(clientId)
+
+    const contacts = this.relations.contacts
+      .filter(
+        (item) =>
+          item.clientId === clientId &&
+          item.workspaceId === MOCK_WORKSPACE_ID &&
+          (
+            includeArchived ||
+            item.archivedAt === null
+          )
+      )
+      .sort((a, b) => {
+        if (a.isPrimary !== b.isPrimary) {
+          return a.isPrimary ? -1 : 1
+        }
+
+        return (
+          a.firstName.localeCompare(
+            b.firstName,
+            'en',
+            { sensitivity: 'base' }
+          ) ||
+          (a.lastName ?? '').localeCompare(
+            b.lastName ?? ''
+          ) ||
+          a.id.localeCompare(b.id)
+        )
+      })
+
+    return structuredClone(contacts)
+  }
+
+  async getContact(
+    clientId: EntityId,
+    contactId: EntityId
+  ): Promise<ClientContact> {
+    return structuredClone(
+      this.findContact(clientId, contactId)
+    )
+  }
+
+  async createContact(
+    clientId: EntityId,
+    request: CreateContactRequest
+  ): Promise<ClientContact> {
+    const client = this.findClient(clientId)
+
+    this.ensureNotArchived(client)
+
+    const data = this.validate(
+      contactSchema,
+      request
+    )
+
+    const timestamp = new Date().toISOString()
+
+    const contact: ClientContact = {
+      ...data,
+
+      id: crypto.randomUUID(),
+      workspaceId: MOCK_WORKSPACE_ID,
+      clientId,
+
+      createdAt: timestamp,
+      updatedAt: timestamp,
+
+      createdBy: MOCK_ADMIN_ID,
+      updatedBy: MOCK_ADMIN_ID,
+
+      archivedAt: null,
+      archivedBy: null,
+    }
+
+    if (contact.isPrimary) {
+      this.assignPrimaryContact(contact)
+    }
+
+    this.relations.contacts.push(contact)
+
+    return structuredClone(contact)
+  }
+
+  async updateContact(
+    clientId: EntityId,
+    contactId: EntityId,
+    request: UpdateContactRequest
+  ): Promise<ClientContact> {
+    const client = this.findClient(clientId)
+
+    this.ensureNotArchived(client)
+
+    const contact = this.findContact(
+      clientId,
+      contactId
+    )
+
+    this.ensureContactNotArchived(contact)
+
+    const data = this.validate(
+      contactSchema,
+      request
+    )
+
+    Object.assign(contact, data)
+
+    if (contact.isPrimary) {
+      this.assignPrimaryContact(contact)
+    }
+
+    this.touchContact(contact)
+
+    return structuredClone(contact)
+  }
+
+  async setPrimaryContact(
+    clientId: EntityId,
+    contactId: EntityId
+  ): Promise<ClientContact> {
+    this.ensureNotArchived(
+      this.findClient(clientId)
+    )
+
+    const contact = this.findContact(
+      clientId,
+      contactId
+    )
+
+    this.ensureContactNotArchived(contact)
+    this.assignPrimaryContact(contact)
+
+    return structuredClone(contact)
+  }
+
+  async setContactActive(
+    clientId: EntityId,
+    contactId: EntityId,
+    isActive: boolean
+  ): Promise<ClientContact> {
+    this.ensureNotArchived(
+      this.findClient(clientId)
+    )
+
+    const contact = this.findContact(
+      clientId,
+      contactId
+    )
+
+    this.ensureContactNotArchived(contact)
+
+    contact.isActive = this.validate(
+      z.boolean(),
+      isActive
+    )
+
+    if (!contact.isActive) {
+      contact.isPrimary = false
+    }
+
+    this.touchContact(contact)
+
+    return structuredClone(contact)
+  }
+
+  async archiveContact(
+    clientId: EntityId,
+    contactId: EntityId
+  ): Promise<ClientContact> {
+    this.ensureNotArchived(
+      this.findClient(clientId)
+    )
+
+    const contact = this.findContact(
+      clientId,
+      contactId
+    )
+
+    if (contact.archivedAt !== null) {
+      return structuredClone(contact)
+    }
+
+    contact.archivedAt = new Date().toISOString()
+    contact.archivedBy = MOCK_ADMIN_ID
+
+    contact.isActive = false
+    contact.isPrimary = false
+
+    this.touchContact(contact)
+
+    return structuredClone(contact)
+  }
+
+  async restoreContact(
+    clientId: EntityId,
+    contactId: EntityId
+  ): Promise<ClientContact> {
+    this.ensureNotArchived(
+      this.findClient(clientId)
+    )
+
+    const contact = this.findContact(
+      clientId,
+      contactId
+    )
+
+    if (contact.archivedAt === null) {
+      throw new ClientServiceError(
+        'INVALID_STATUS_TRANSITION',
+        'Only archived contacts can be restored.'
+      )
+    }
+
+    contact.archivedAt = null
+    contact.archivedBy = null
+
+    contact.isActive = false
+    contact.isPrimary = false
+
+    this.touchContact(contact)
+
+    return structuredClone(contact)
   }
 
   async getOverview(

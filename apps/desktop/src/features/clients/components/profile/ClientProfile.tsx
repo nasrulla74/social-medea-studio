@@ -1,3 +1,4 @@
+import { ClientContactsPanel } from '../contacts/ClientContactsPanel'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 
@@ -498,29 +499,12 @@ export function ClientProfile({
       )}
 
       {activeTab === 'Contacts' && (
-        <ProfileSection title={`Contacts (${counts.contacts})`}>
-          {data.primaryContact && (
-            <div className="mb-3 rounded-md border border-border p-3">
-              <ProfileFields>
-                <ProfileField
-                  label="Primary contact"
-                  value={[
-                    data.primaryContact.firstName,
-                    data.primaryContact.lastName,
-                  ].filter(Boolean).join(' ')}
-                />
-                <ProfileField label="Email" value={data.primaryContact.email} />
-                <ProfileField label="Phone" value={data.primaryContact.phone} />
-                <ProfileField label="Job title" value={data.primaryContact.jobTitle} />
-              </ProfileFields>
-            </div>
-          )}
-
-          <ProfileMessage
-            title="Contact management"
-            description="The full contact directory and contact actions will be connected in Step 6.8."
-          />
-        </ProfileSection>
+        <ClientContactsPanel
+          key={clientId}
+          clientId={clientId}
+          readOnly={isArchived}
+          disabled={disabled}
+        />
       )}
 
       {activeTab === 'Brands' && (
