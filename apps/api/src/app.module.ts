@@ -1,0 +1,24 @@
+import { SubscriptionsModule } from './subscriptions/subscriptions.module'
+import { ServicesModule } from './services/services.module'
+import { SocialAccountsModule } from './social-accounts/social-accounts.module'
+import { BrandsModule } from './brands/brands.module'
+import { ContactsModule } from './contacts/contacts.module'
+import { Module } from '@nestjs/common'
+
+import { DatabaseModule } from './database/database.module'
+import { HealthController } from './health/health.controller'
+import { ClientsModule } from './clients/clients.module'
+
+@Module({
+  imports: [
+    DatabaseModule,
+    ClientsModule,
+    ContactsModule,
+    BrandsModule,
+    SocialAccountsModule,
+    ServicesModule,
+    SubscriptionsModule,
+  ],
+  controllers: [HealthController],
+})
+export class AppModule {}

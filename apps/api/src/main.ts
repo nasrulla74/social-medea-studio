@@ -1,0 +1,60 @@
+import 'reflect-metadata'
+import 'dotenv/config'
+
+import { NestFactory } from '@nestjs/core'
+import { Logger } from '@nestjs/common'
+
+import { AppModule } from './app.module'
+import { loadEnvironment } from './config/environment'
+
+async function bootstrap(): Promise<void> {
+  const environment = loadEnvironment()
+
+  const app = await NestFactory.create(AppModule, {
+    logger: ['error', 'warn', 'log'],
+  })
+
+  if (
+    process.env.NODE_ENV === 'development' &&
+    process.env.HOST === '127.0.0.1' &&
+    process.env.ENABLE_DEVELOPMENT_API === 'true'
+  ) {
+    app.enableCors({
+      origin: [
+        'http://localhost:5173',
+        'http://127.0.0.1:5173',
+      ],
+      methods: ['GET', 'POST', 'PATCH', 'OPTIONS'],
+      allowedHeaders: [
+        'Accept',
+        'Content-Type',
+        'Authorization',
+        'X-Social-Medea-Client',
+      ],
+      credentials: false,
+      maxAge: 600,
+    })
+  }
+
+  app.setGlobalPrefix('api/v1')
+  app.enableShutdownHooks()
+
+  await app.listen(
+    environment.PORT,
+    environment.HOST
+  )
+
+  Logger.log(
+    `API running at http://${environment.HOST}:${environment.PORT}/api/v1`,
+    'Bootstrap'
+  )
+}
+
+bootstrap().catch(() => {
+  Logger.error(
+    'API startup failed. Check environment and database availability.',
+    'Bootstrap'
+  )
+
+  process.exitCode = 1
+})

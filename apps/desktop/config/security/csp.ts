@@ -14,7 +14,7 @@ const commonDirectives = [
 export const developmentCSP = [
   ...commonDirectives,
   "script-src 'self' 'unsafe-inline'",
-  "connect-src 'self' ws://localhost:* ws://127.0.0.1:*",
+  "connect-src http://127.0.0.1:3001 'self' ws://localhost:* ws://127.0.0.1:*",
 ].join('; ')
 
 export const productionCSP = [

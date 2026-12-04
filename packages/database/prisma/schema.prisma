@@ -1,0 +1,551 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ======================================================
+// WORKSPACES AND USERS
+// ======================================================
+
+enum WorkspaceRole {
+  owner
+  admin
+  manager
+  member
+  viewer
+}
+
+model Workspace {
+  id           String   @id @default(uuid())
+  name         String
+  slug         String   @unique
+  currencyCode String   @default("MVR") @db.VarChar(3)
+  timezone     String   @default("Indian/Maldives")
+  languageCode String   @default("en")
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  memberships WorkspaceMembership[]
+  clients     Client[]
+  services    Service[]
+  packages    ServicePackage[]
+  counters    WorkspaceCounter[]
+
+  @@map("workspaces")
+}
+
+model User {
+  id           String   @id @default(uuid())
+  name         String
+  email        String   @unique
+  passwordHash String?
+  avatarUrl    String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  memberships WorkspaceMembership[]
+
+  @@map("users")
+}
+
+model WorkspaceMembership {
+  workspaceId String
+  userId      String
+  role        WorkspaceRole @default(member)
+  isActive    Boolean       @default(true)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  managedClients   Client[]
+  assignedServices ClientService[]
+
+  @@id([workspaceId, userId])
+  @@index([userId])
+  @@map("workspace_memberships")
+}
+
+model WorkspaceCounter {
+  workspaceId String
+  key         String
+  value       Int      @default(0)
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+
+  @@id([workspaceId, key])
+  @@map("workspace_counters")
+}
+
+// ======================================================
+// CLIENTS
+// ======================================================
+
+enum ClientStatus {
+  lead
+  onboarding
+  active
+  on_hold
+  inactive
+  archived
+}
+
+enum ClientType {
+  individual
+  business
+  organization
+  government
+  nonprofit
+  other
+}
+
+model Client {
+  id                 String       @id @default(uuid())
+  workspaceId        String
+  code               String
+  name               String
+  legalName          String?
+  logoUrl            String?
+  type               ClientType   @default(business)
+  industry           String?
+  status             ClientStatus @default(lead)
+  registrationNumber String?
+  taxNumber          String?
+  description        String?      @db.Text
+  email              String?
+  phone              String?
+  website            String?
+  address            Json?
+  countryCode        String?      @db.VarChar(2)
+  currencyCode       String       @default("MVR") @db.VarChar(3)
+  timezone           String       @default("Indian/Maldives")
+  languageCode       String       @default("en")
+  accountManagerId   String?
+  onboardingDate     DateTime?    @db.Date
+  tags               String[]     @default([])
+
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  createdBy  String?
+  updatedBy  String?
+  archivedAt DateTime?
+  archivedBy String?
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+
+  accountManager WorkspaceMembership? @relation(fields: [workspaceId, accountManagerId], references: [workspaceId, userId], onDelete: Restrict)
+
+  contacts       ClientContact[]
+  brands         Brand[]
+  socialAccounts SocialAccount[]
+  services       ClientService[]
+  subscriptions  ClientSubscription[]
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, code])
+  @@index([workspaceId, status])
+  @@index([workspaceId, name])
+  @@index([workspaceId, industry])
+  @@index([workspaceId, accountManagerId])
+  @@index([workspaceId, archivedAt])
+  @@map("clients")
+}
+
+// ======================================================
+// CONTACTS
+// ======================================================
+
+model ClientContact {
+  id               String   @id @default(uuid())
+  workspaceId      String
+  clientId         String
+  firstName        String
+  lastName         String?
+  jobTitle         String?
+  department       String?
+  roles            String[] @default([])
+  email            String?
+  phone            String?
+  mobile           String?
+  whatsapp         String?
+  viber            String?
+  telegram         String?
+  preferredChannel String?
+  languageCode     String?
+  isPrimary        Boolean  @default(false)
+  isActive         Boolean  @default(true)
+  notes            String?  @db.Text
+
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  createdBy  String?
+  updatedBy  String?
+  archivedAt DateTime?
+  archivedBy String?
+
+  client Client @relation(fields: [workspaceId, clientId], references: [workspaceId, id], onDelete: Restrict)
+
+  @@unique([workspaceId, id])
+  @@index([workspaceId, clientId, archivedAt])
+  @@map("client_contacts")
+}
+
+// ======================================================
+// BRANDS
+// ======================================================
+
+enum BrandStatus {
+  draft
+  active
+  inactive
+  archived
+}
+
+model Brand {
+  id                String      @id @default(uuid())
+  workspaceId       String
+  clientId          String
+  code              String
+  name              String
+  tagline           String?
+  description       String?     @db.Text
+  industry          String?
+  status            BrandStatus @default(draft)
+  website           String?
+  mission           String?     @db.Text
+  vision            String?     @db.Text
+  values            String[]    @default([])
+  visualIdentity    Json?
+  voice             Json?
+  audiences         Json        @default("[]")
+  contentGuidelines Json?
+  isPrimary         Boolean     @default(false)
+  tags              String[]    @default([])
+
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  createdBy  String?
+  updatedBy  String?
+  archivedAt DateTime?
+  archivedBy String?
+
+  client Client @relation(fields: [workspaceId, clientId], references: [workspaceId, id], onDelete: Restrict)
+
+  socialAccounts SocialAccount[]
+  services       ClientService[]
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, clientId, id])
+  @@unique([workspaceId, code])
+  @@index([workspaceId, clientId, archivedAt])
+  @@map("brands")
+}
+
+// ======================================================
+// SOCIAL ACCOUNTS
+// ======================================================
+
+enum SocialPlatform {
+  facebook
+  instagram
+  tiktok
+  youtube
+  linkedin
+  x
+  threads
+  pinterest
+  snapchat
+  bluesky
+  mastodon
+  reddit
+  telegram
+  whatsapp
+  viber
+  discord
+  google_business
+  tumblr
+  nostr
+  other
+}
+
+enum SocialAccountType {
+  personal
+  business
+  creator
+  organization
+  page
+  channel
+  group
+  community
+  bot
+  other
+}
+
+enum SocialProvider {
+  direct_api
+  postiz
+  custom
+  manual
+}
+
+enum SocialConnectionStatus {
+  not_connected
+  pending
+  connected
+  expired
+  revoked
+  error
+  disconnected
+}
+
+model SocialAccount {
+  id                String            @id @default(uuid())
+  workspaceId       String
+  clientId          String
+  brandId           String
+  platform          SocialPlatform
+  accountType       SocialAccountType
+  platformAccountId String?
+  displayName       String
+  username          String?
+  profileUrl        String?
+  avatarUrl         String?
+
+  provider                SocialProvider         @default(manual)
+  connectionStatus        SocialConnectionStatus @default(not_connected)
+  connectedAt             DateTime?
+  disconnectedAt          DateTime?
+  authorizationExpiresAt  DateTime?
+  lastVerifiedAt          DateTime?
+  lastSuccessfulSyncAt    DateTime?
+  requiresReauthorization Boolean                @default(false)
+  lastErrorCode           String?
+
+  capabilities Json  @default("{}")
+  stats        Json?
+
+  timezone          String?
+  publishingEnabled Boolean  @default(false)
+  requiresApproval  Boolean  @default(true)
+  isActive          Boolean  @default(true)
+  tags              String[] @default([])
+  notes             String?  @db.Text
+
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  createdBy  String?
+  updatedBy  String?
+  archivedAt DateTime?
+  archivedBy String?
+
+  client Client @relation(fields: [workspaceId, clientId], references: [workspaceId, id], onDelete: Restrict)
+
+  brand Brand @relation(fields: [workspaceId, clientId, brandId], references: [workspaceId, clientId, id], onDelete: Restrict)
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, platform, platformAccountId])
+  @@index([workspaceId, clientId, archivedAt])
+  @@index([workspaceId, brandId])
+  @@index([workspaceId, connectionStatus])
+  @@map("social_accounts")
+}
+
+// ======================================================
+// SERVICE CATALOGUE
+// ======================================================
+
+enum BillingCycle {
+  one_time
+  weekly
+  monthly
+  quarterly
+  semi_annually
+  annually
+}
+
+model Service {
+  id           String       @id @default(uuid())
+  workspaceId  String
+  code         String
+  name         String
+  description  String?      @db.Text
+  category     String
+  defaultPrice Decimal?     @db.Decimal(18, 2)
+  currencyCode String?      @db.VarChar(3)
+  billingCycle BillingCycle @default(monthly)
+  deliverables Json         @default("[]")
+  isActive     Boolean      @default(true)
+  tags         String[]     @default([])
+
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  createdBy  String?
+  updatedBy  String?
+  archivedAt DateTime?
+  archivedBy String?
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+
+  packageItems ServicePackageItem[]
+  assignments  ClientService[]
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, code])
+  @@index([workspaceId, isActive, archivedAt])
+  @@map("services")
+}
+
+// ======================================================
+// SERVICE PACKAGES
+// ======================================================
+
+model ServicePackage {
+  id           String       @id @default(uuid())
+  workspaceId  String
+  code         String
+  name         String
+  description  String?      @db.Text
+  price        Decimal      @db.Decimal(18, 2)
+  currencyCode String       @db.VarChar(3)
+  billingCycle BillingCycle @default(monthly)
+  isActive     Boolean      @default(true)
+  tags         String[]     @default([])
+
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  createdBy  String?
+  updatedBy  String?
+  archivedAt DateTime?
+  archivedBy String?
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+
+  items         ServicePackageItem[]
+  subscriptions ClientSubscription[]
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, code])
+  @@index([workspaceId, isActive, archivedAt])
+  @@map("service_packages")
+}
+
+model ServicePackageItem {
+  id           String @id @default(uuid())
+  workspaceId  String
+  packageId    String
+  serviceId    String
+  quantity     Int    @default(1)
+  deliverables Json   @default("[]")
+
+  package ServicePackage @relation(fields: [workspaceId, packageId], references: [workspaceId, id], onDelete: Restrict)
+
+  service Service @relation(fields: [workspaceId, serviceId], references: [workspaceId, id], onDelete: Restrict)
+
+  @@unique([workspaceId, packageId, serviceId])
+  @@index([workspaceId, serviceId])
+  @@map("service_package_items")
+}
+
+// ======================================================
+// CLIENT SUBSCRIPTIONS
+// ======================================================
+
+model ClientSubscription {
+  id                 String       @id @default(uuid())
+  workspaceId        String
+  clientId           String
+  packageId          String
+  name               String
+  description        String?      @db.Text
+  status             String       @default("draft")
+  price              Decimal      @db.Decimal(18, 2)
+  currencyCode       String       @db.VarChar(3)
+  billingCycle       BillingCycle @default(monthly)
+  startDate          DateTime?    @db.Date
+  endDate            DateTime?    @db.Date
+  currentPeriodStart DateTime?    @db.Date
+  currentPeriodEnd   DateTime?    @db.Date
+  nextBillingDate    DateTime?    @db.Date
+  cancelledAt        DateTime?
+  autoRenew          Boolean      @default(true)
+  notes              String?      @db.Text
+
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  createdBy  String?
+  updatedBy  String?
+  archivedAt DateTime?
+  archivedBy String?
+
+  client Client @relation(fields: [workspaceId, clientId], references: [workspaceId, id], onDelete: Restrict)
+
+  package ServicePackage @relation(fields: [workspaceId, packageId], references: [workspaceId, id], onDelete: Restrict)
+
+  services ClientService[]
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, clientId, id])
+  @@index([workspaceId, clientId, status])
+  @@index([workspaceId, nextBillingDate])
+  @@index([workspaceId, archivedAt])
+  @@map("client_subscriptions")
+}
+
+// ======================================================
+// CLIENT SERVICE ASSIGNMENTS
+// ======================================================
+
+model ClientService {
+  id             String       @id @default(uuid())
+  workspaceId    String
+  clientId       String
+  brandId        String?
+  serviceId      String
+  subscriptionId String?
+  name           String
+  description    String?      @db.Text
+  category       String
+  status         String       @default("draft")
+  price          Decimal      @db.Decimal(18, 2)
+  currencyCode   String       @db.VarChar(3)
+  billingCycle   BillingCycle @default(monthly)
+  startDate      DateTime?    @db.Date
+  endDate        DateTime?    @db.Date
+  autoRenew      Boolean      @default(false)
+  deliverables   Json         @default("[]")
+  assignedTo     String?
+  notes          String?      @db.Text
+
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  createdBy  String?
+  updatedBy  String?
+  archivedAt DateTime?
+  archivedBy String?
+
+  client Client @relation(fields: [workspaceId, clientId], references: [workspaceId, id], onDelete: Restrict)
+
+  brand Brand? @relation(fields: [workspaceId, clientId, brandId], references: [workspaceId, clientId, id], onDelete: Restrict)
+
+  service Service @relation(fields: [workspaceId, serviceId], references: [workspaceId, id], onDelete: Restrict)
+
+  subscription ClientSubscription? @relation(fields: [workspaceId, clientId, subscriptionId], references: [workspaceId, clientId, id], onDelete: Restrict)
+
+  assignee WorkspaceMembership? @relation(fields: [workspaceId, assignedTo], references: [workspaceId, userId], onDelete: Restrict)
+
+  @@unique([workspaceId, id])
+  @@index([workspaceId, clientId, status])
+  @@index([workspaceId, brandId])
+  @@index([workspaceId, subscriptionId])
+  @@index([workspaceId, archivedAt])
+  @@map("client_services")
+}

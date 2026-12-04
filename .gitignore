@@ -68,3 +68,8 @@ dist-electron/
 
 # Linux temporary files
 .Trash-*
+
+# Private environment files
+.env
+.env.*
+!.env.example

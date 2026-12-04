@@ -1,0 +1,73 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: social_medea
+      POSTGRES_USER: social_medea
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Database password required}
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U social_medea -d social_medea
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+    shm_size: 128mb
+
+  migrate:
+    build:
+      context: ../..
+      dockerfile: apps/api/Dockerfile
+
+    restart: "no"
+
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_URL:?Database URL required}
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    working_dir: /app/packages/database
+
+    command:
+      - pnpm
+      - exec
+      - prisma
+      - migrate
+      - deploy
+
+  api:
+    build:
+      context: ../..
+      dockerfile: apps/api/Dockerfile
+
+    restart: unless-stopped
+    init: true
+
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3001
+      DATABASE_URL: ${DATABASE_URL:?Database URL required}
+      ENABLE_DEVELOPMENT_API: "false"
+
+    expose:
+      - "3001"
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  postgres_data:
