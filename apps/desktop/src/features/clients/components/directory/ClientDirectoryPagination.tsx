@@ -13,6 +13,11 @@ import {
   IconButton,
 } from '@/components/common/IconButton'
 
+import {
+  CLIENT_PAGE_SIZES,
+  getClientPaginationState,
+} from '../../utils/client-pagination.utils'
+
 interface ClientDirectoryPaginationProps {
   meta: PaginationMeta
   onPageChange: (page: number) => void
@@ -20,40 +25,33 @@ interface ClientDirectoryPaginationProps {
   disabled?: boolean
 }
 
-const PAGE_SIZES = [10, 25, 50, 100]
-
 export function ClientDirectoryPagination({
   meta,
   onPageChange,
   onPageSizeChange,
   disabled = false,
 }: ClientDirectoryPaginationProps) {
-  const firstItem =
-    meta.totalItems === 0 ||
-    meta.page > meta.totalPages
-      ? 0
-      : (meta.page - 1) * meta.pageSize + 1
-
-  const lastItem =
-    firstItem === 0
-      ? 0
-      : Math.min(
-          meta.page * meta.pageSize,
-          meta.totalItems
-        )
-
-  const pageCount =
-    Math.max(1, meta.totalPages)
+  const {
+    firstItem,
+    lastItem,
+    pageCount,
+    currentPage,
+    canGoPrevious,
+    canGoNext,
+    previousPage,
+    nextPage,
+  } = getClientPaginationState(meta)
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-3 py-2">
-      <span className="text-[11px] text-muted-foreground">
+    <div className="flex min-h-10 min-w-0 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border bg-card px-3 py-1 text-card-foreground">
+      <span className="min-w-0 text-[11px] tabular-nums text-muted-foreground">
         Showing {firstItem}–{lastItem} of{' '}
-        {meta.totalItems} clients
+        {meta.totalItems}{' '}
+        {meta.totalItems === 1 ? 'client' : 'clients'}
       </span>
 
-      <div className="flex items-center gap-3">
-        <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
+      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1">
+        <label className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] text-muted-foreground">
           Rows
 
           <select
@@ -64,9 +62,9 @@ export function ClientDirectoryPagination({
                 Number(event.target.value)
               )
             }
-            className="h-7 rounded-md border border-input bg-background px-2 text-[12px] text-foreground"
+            className="h-7 rounded-md border border-input bg-background px-2 text-[12px] text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {PAGE_SIZES.map((size) => (
+            {CLIENT_PAGE_SIZES.map((size) => (
               <option
                 key={size}
                 value={size}
@@ -77,12 +75,15 @@ export function ClientDirectoryPagination({
           </select>
         </label>
 
-        <div className="flex items-center gap-0.5">
+        <nav
+          aria-label="Client directory pagination"
+          className="flex shrink-0 items-center gap-0.5"
+        >
           <IconButton
             icon={ChevronsLeft}
             label="First page"
             disabled={
-              disabled || !meta.hasPreviousPage
+              disabled || !canGoPrevious
             }
             onClick={() => onPageChange(1)}
           />
@@ -91,28 +92,28 @@ export function ClientDirectoryPagination({
             icon={ChevronLeft}
             label="Previous page"
             disabled={
-              disabled || !meta.hasPreviousPage
+              disabled || !canGoPrevious
             }
             onClick={() =>
-              onPageChange(meta.page - 1)
+              onPageChange(previousPage)
             }
           />
 
           <span
-            className="min-w-[75px] text-center text-[11px] tabular-nums"
+            className="min-w-[80px] whitespace-nowrap text-center text-[11px] tabular-nums"
             aria-live="polite"
           >
-            Page {meta.page} of {pageCount}
+            Page {currentPage} of {pageCount}
           </span>
 
           <IconButton
             icon={ChevronRight}
             label="Next page"
             disabled={
-              disabled || !meta.hasNextPage
+              disabled || !canGoNext
             }
             onClick={() =>
-              onPageChange(meta.page + 1)
+              onPageChange(nextPage)
             }
           />
 
@@ -120,13 +121,13 @@ export function ClientDirectoryPagination({
             icon={ChevronsRight}
             label="Last page"
             disabled={
-              disabled || !meta.hasNextPage
+              disabled || !canGoNext
             }
             onClick={() =>
               onPageChange(pageCount)
             }
           />
-        </div>
+        </nav>
       </div>
     </div>
   )

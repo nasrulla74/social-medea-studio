@@ -26,7 +26,8 @@ export function ClientStatistics({
   onStatusSelect,
 }: ClientStatisticsProps) {
   return (
-    <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+    <div className="@container shrink-0">
+      <div className="grid grid-cols-2 gap-2 @min-[760px]:grid-cols-4">
       <ClientStatCard
         label="Total Clients"
         value={statistics.totalClients}
@@ -78,6 +79,7 @@ export function ClientStatistics({
             : undefined
         }
       />
+      </div>
     </div>
   )
 }

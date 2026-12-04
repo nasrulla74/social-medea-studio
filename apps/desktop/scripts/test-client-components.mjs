@@ -115,7 +115,7 @@ try {
     })
 
     assert.match(html, />Active</)
-    assert.match(html, /bg-emerald-500/)
+    assert.match(html, /bg-success/)
   })
 
   test('Archived status label', () => {

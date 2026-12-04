@@ -11,7 +11,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 
-import { useLocalStorage } from '@/hooks/useLocalStorage'
+import { useSidebarPreference } from '@/hooks/useSidebarPreference'
 import { navigationItems } from '@/config/navigation'
 import type { NavigationId } from '@/config/navigation'
 
@@ -24,10 +24,10 @@ export function AppSidebar({
   activePage,
   onNavigate,
 }: AppSidebarProps) {
-  const [collapsed, setCollapsed] = useLocalStorage<boolean>(
-    'social-medea-sidebar-collapsed',
-    true
-  )
+  const {
+    collapsed,
+    toggleCollapsed,
+  } = useSidebarPreference()
 
   return (
     <aside
@@ -49,12 +49,15 @@ export function AppSidebar({
               ? 'Expand sidebar'
               : 'Collapse sidebar'
           }
-          onClick={() => setCollapsed(!collapsed)}
+          onClick={toggleCollapsed}
+          aria-expanded={!collapsed}
+          aria-controls="studio-main-navigation"
           className="text-zinc-300 hover:bg-white/10 hover:text-white"
         />
       </div>
 
       <nav
+        id="studio-main-navigation"
         className="studio-sidebar-nav"
         aria-label="Main navigation"
       >
@@ -82,7 +85,7 @@ export function AppSidebar({
                   />
                 }
               >
-                <Icon size={18} strokeWidth={1.7} />
+                <Icon size={18} strokeWidth={1.7} aria-hidden="true" />
 
                 {!collapsed && (
                   <span>{item.label}</span>
@@ -109,11 +112,13 @@ export function AppSidebar({
             render={
               <div
                 className="studio-sidebar-profile"
-                tabIndex={0}
+                role="group"
+                aria-label="Agency Administrator"
+                tabIndex={collapsed ? 0 : -1}
               />
             }
           >
-            <div className="studio-sidebar-avatar">
+            <div className="studio-sidebar-avatar" aria-hidden="true">
               A
             </div>
 

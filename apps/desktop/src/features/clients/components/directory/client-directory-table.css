@@ -1,0 +1,24 @@
+/* Client directory row surfaces */
+
+.client-directory-table tbody tr {
+  --client-row-background: var(--card);
+}
+
+.client-directory-table tbody tr:hover {
+  --client-row-background: var(--table-row-hover);
+}
+
+.client-directory-table tbody tr[data-selected="true"] {
+  --client-row-background: var(--table-row-selected);
+}
+
+.client-directory-table tbody td {
+  background-color: var(--client-row-background);
+  transition: background-color 120ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .client-directory-table tbody td {
+    transition: none;
+  }
+}

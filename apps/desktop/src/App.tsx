@@ -59,7 +59,13 @@ function App() {
         onNavigate={navigate}
       />
 
-      <main className="main-content">
+      <main
+        className={
+          activePage === 'clients'
+            ? 'main-content main-content--workspace'
+            : 'main-content'
+        }
+      >
         <AppHeader
           activePage={activeItem.label}
           resolvedTheme={resolvedTheme}

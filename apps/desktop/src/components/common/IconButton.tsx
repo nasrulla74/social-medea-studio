@@ -15,6 +15,8 @@ interface IconButtonProps {
   onClick?: () => void
   disabled?: boolean
   className?: string
+  'aria-expanded'?: boolean
+  'aria-controls'?: string
 }
 
 export function IconButton({
@@ -23,6 +25,8 @@ export function IconButton({
   onClick,
   disabled = false,
   className = '',
+  'aria-expanded': ariaExpanded,
+  'aria-controls': ariaControls,
 }: IconButtonProps) {
   return (
     <Tooltip>
@@ -33,6 +37,8 @@ export function IconButton({
             variant="ghost"
             size="icon"
             aria-label={label}
+            aria-expanded={ariaExpanded}
+            aria-controls={ariaControls}
             onClick={onClick}
             disabled={disabled}
             className={`size-8 shrink-0 rounded-md ${className}`}

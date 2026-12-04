@@ -1,6 +1,32 @@
+import { useState } from 'react'
+
 import {
-  RefreshCw,
-} from 'lucide-react'
+  OperationNotification,
+} from '@/components/common/OperationNotification'
+
+import { Archive } from 'lucide-react'
+
+import { Button } from '@/components/ui/button'
+
+import {
+  ClientRestoreDialog,
+} from '../components/directory/ClientRestoreDialog'
+
+import {
+  useClientLifecycle,
+} from '../hooks/use-client-lifecycle'
+
+import {
+  ClientArchiveDialog,
+} from '../components/directory/ClientArchiveDialog'
+
+import type {
+  ClientRowActionHandlers,
+} from '../components/directory/client-row-actions.types'
+
+import {
+  reconcileClientSelection,
+} from '../utils/client-selection.utils'
 
 import {
   PageContainer,
@@ -17,10 +43,6 @@ import {
 import {
   ErrorState,
 } from '@/components/common/ErrorState'
-
-import {
-  IconButton,
-} from '@/components/common/IconButton'
 
 import {
   useClients,
@@ -42,6 +64,19 @@ import {
 export function ClientsPage() {
   const directory = useClientDirectory()
 
+  const lifecycle = useClientLifecycle()
+
+  const rowActions: ClientRowActionHandlers = {
+    onView: (client) => {
+      console.info('[Client action] View:', client.id)
+    },
+    onEdit: (client) => {
+      console.info('[Client action] Edit:', client.id)
+    },
+    onArchive: lifecycle.openArchive,
+    onRestore: lifecycle.openRestore,
+  }
+
   const clients = useClients(
     directory.query
   )
@@ -49,9 +84,32 @@ export function ClientsPage() {
   const statistics =
     useClientStatistics()
 
-  const isRefreshing =
-    clients.isFetching ||
-    statistics.isFetching
+  const [previousData, setPreviousData] =
+    useState<typeof clients.data>(undefined)
+
+  if (
+    clients.isSuccess &&
+    !clients.isPlaceholderData &&
+    clients.data !== previousData
+  ) {
+    setPreviousData(clients.data)
+
+    const lastValidPage = Math.max(
+      1,
+      clients.data.meta.totalPages
+    )
+
+    if (clients.data.meta.page > lastValidPage) {
+      directory.setPage(lastValidPage)
+    } else {
+      directory.setRowSelection((selection) =>
+        reconcileClientSelection(
+          selection,
+          clients.data.items
+        )
+      )
+    }
+  }
 
   function refreshPage() {
     void Promise.all([
@@ -61,17 +119,34 @@ export function ClientsPage() {
   }
 
   return (
-    <PageContainer>
+    <PageContainer className="min-h-0 flex-1">
       <PageHeader
         title="Clients"
         description="Manage clients and agency relationships."
         actions={
-          <IconButton
-            icon={RefreshCw}
-            label="Refresh clients"
-            disabled={isRefreshing}
-            onClick={refreshPage}
-          />
+          <Button
+            type="button"
+            variant={
+              directory.selectedStatus === 'archived'
+                ? 'secondary'
+                : 'outline'
+            }
+            size="sm"
+            disabled={lifecycle.isPending}
+            aria-pressed={
+              directory.selectedStatus === 'archived'
+            }
+            onClick={() => {
+              directory.setStatus(
+                directory.selectedStatus === 'archived'
+                  ? null
+                  : 'archived'
+              )
+            }}
+          >
+            <Archive className="size-3.5" />
+            Archived clients
+          </Button>
         }
       />
 
@@ -104,7 +179,13 @@ export function ClientsPage() {
       ) : null}
 
       <ClientDirectoryPanel
+        actions={rowActions}
+        actionsDisabled={lifecycle.isPending}
+        columns={directory.columns}
         data={clients.data}
+        onClearSelection={directory.clearSelection}
+        rowSelection={directory.rowSelection}
+        onRowSelectionChange={directory.setRowSelection}
 
         isPending={clients.isPending}
         isFetching={clients.isFetching}
@@ -115,6 +196,8 @@ export function ClientsPage() {
 
         isError={clients.isError}
         error={clients.error}
+
+        onRefresh={refreshPage}
 
         onRetry={() => {
           void clients.refetch()
@@ -132,6 +215,47 @@ export function ClientsPage() {
           directory.setPageSize
         }
       />
+      {lifecycle.archiveTarget && (
+        <ClientArchiveDialog
+          key={lifecycle.archiveTarget.id}
+          client={lifecycle.archiveTarget}
+          open={true}
+          isPending={lifecycle.isArchiving}
+          isOnline={lifecycle.isOnline}
+          isPaused={lifecycle.isArchivePaused}
+          error={lifecycle.archiveError}
+          onOpenChange={(open) => {
+            if (!open) lifecycle.closeArchive()
+          }}
+          onConfirm={(request) => {
+            void lifecycle.confirmArchive(request)
+          }}
+        />
+      )}
+      {lifecycle.restoreTarget && (
+        <ClientRestoreDialog
+          key={lifecycle.restoreTarget.id}
+          client={lifecycle.restoreTarget}
+          open={true}
+          isPending={lifecycle.isRestoring}
+          isOnline={lifecycle.isOnline}
+          isPaused={lifecycle.isRestorePaused}
+          error={lifecycle.restoreError}
+          onOpenChange={(open) => {
+            if (!open) lifecycle.closeRestore()
+          }}
+          onConfirm={(request) => {
+            void lifecycle.confirmRestore(request)
+          }}
+        />
+      )}
+      {lifecycle.feedback && (
+        <OperationNotification
+          key={lifecycle.feedback.id}
+          feedback={lifecycle.feedback}
+          onDismiss={lifecycle.dismissFeedback}
+        />
+      )}
     </PageContainer>
   )
 }

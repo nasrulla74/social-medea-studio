@@ -18,14 +18,38 @@
 }
 
 .main-content {
-  flex: 1;
+  flex: 1 1 0%;
   min-width: 0;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
 }
 
 .page-content {
   padding: 16px;
+}
+
+/* Full-height workspace modules */
+
+.main-content--workspace {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.main-content--workspace > .studio-header {
+  flex-shrink: 0;
+}
+
+.main-content--workspace > .page-content {
+  display: flex;
+  flex: 1 1 0%;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* ========================================
@@ -44,6 +68,7 @@
   transition: width 150ms ease, min-width 150ms ease;
   flex-shrink: 0;
   min-height: 0;
+  overflow: hidden;
 }
 
 .studio-sidebar.is-collapsed {
@@ -56,6 +81,8 @@
 .studio-sidebar-header {
   height: 44px;
   min-height: 44px;
+  min-width: 0;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -63,10 +90,20 @@
   border-bottom: 1px solid #35383e;
 }
 
+.studio-sidebar-brand {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 /* Navigation */
 
 .studio-nav-button {
   width: 100%;
+  min-width: 0;
+  overflow: hidden;
   height: 34px;
   min-height: 34px;
   display: flex;
@@ -87,6 +124,13 @@
 
 .studio-nav-button svg {
   flex-shrink: 0;
+}
+
+.studio-nav-button > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .studio-nav-button:hover {
@@ -144,6 +188,8 @@
 
 .studio-breadcrumb {
   display: flex;
+  flex: 1;
+  min-width: 0;
   align-items: center;
   gap: 8px;
   font-size: 12px;
@@ -155,12 +201,17 @@
 }
 
 .studio-breadcrumb-active {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--foreground);
   font-weight: 500;
 }
 
 .studio-header-actions {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 10px;
 }
@@ -188,9 +239,11 @@
 
 .studio-sidebar-nav {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior-y: contain;
 }
 
 .studio-sidebar-profile {
@@ -206,6 +259,11 @@
 
 .studio-sidebar-profile:hover {
   background: #35383e;
+}
+
+.studio-sidebar-profile:focus-visible {
+  outline: 2px solid #a1a1aa;
+  outline-offset: -2px;
 }
 
 .studio-sidebar-avatar {
@@ -240,6 +298,10 @@
 }
 
 .studio-sidebar-profile-role {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: #a1a1aa;
   font-size: 10px;
   line-height: 13px;
@@ -252,4 +314,13 @@
 .studio-sidebar.is-collapsed .studio-sidebar-profile {
   justify-content: center;
   padding: 4px 0;
+}
+
+/* Sidebar reduced-motion accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-sidebar,
+  .studio-nav-button {
+    transition: none;
+  }
 }

@@ -14,12 +14,12 @@ interface ClientStatusBadgeProps {
 }
 
 const statusColors: Record<ClientStatus, string> = {
-  lead: 'bg-slate-400',
-  onboarding: 'bg-slate-500',
-  active: 'bg-emerald-500',
-  on_hold: 'bg-amber-500',
-  inactive: 'bg-zinc-400',
-  archived: 'bg-zinc-500',
+  lead: 'bg-neutral',
+  onboarding: 'bg-info',
+  active: 'bg-success',
+  on_hold: 'bg-warning',
+  inactive: 'bg-neutral',
+  archived: 'bg-neutral',
 }
 
 export function ClientStatusBadge({

@@ -1,11 +1,16 @@
 import {
   createColumnHelper,
+  Subscribe,
+  rowSelectionFeature,
+  columnVisibilityFeature,
   tableFeatures,
 } from '@tanstack/react-table'
 
 import type {
   ClientDirectoryItem,
 } from '@social-medea/shared-types'
+
+import { Checkbox } from '@/components/ui/checkbox'
 
 import {
   ClientIdentity,
@@ -14,16 +19,76 @@ import {
   ClientTypeLabel,
 } from '../common'
 
-export const clientTableFeatures = tableFeatures({})
+import { ClientRowActions } from './ClientRowActions'
+
+import type {
+  ClientRowActionHandlers,
+} from './client-row-actions.types'
+
+export const clientTableFeatures = tableFeatures({
+  rowSelectionFeature,
+  columnVisibilityFeature,
+})
 
 const columnHelper = createColumnHelper<
   typeof clientTableFeatures,
   ClientDirectoryItem
 >()
 
-export const clientColumns = columnHelper.columns([
+export function createClientColumns(
+  actions: ClientRowActionHandlers = {},
+  actionsDisabled = false
+) {
+  return columnHelper.columns([
+  columnHelper.display({
+    id: 'selection',
+    enableHiding: false,
+
+    header: ({ table }) => (
+      <Subscribe source={table.atoms.rowSelection}>
+        {() => (
+          <Checkbox
+            disabled={
+              !table.getRowModel().rows.some(
+                (row) => row.getCanSelect()
+              )
+            }
+            checked={table.getIsAllRowsSelected()}
+            indeterminate={
+              !table.getIsAllRowsSelected() &&
+              table.getIsSomeRowsSelected()
+            }
+            onCheckedChange={(checked) => {
+              table.toggleAllRowsSelected(checked)
+            }}
+            aria-label="Select all clients on this page"
+          />
+        )}
+      </Subscribe>
+    ),
+
+    cell: ({ row }) => (
+      <Subscribe
+        source={row.table.atoms.rowSelection}
+        selector={(selection) => selection[row.id]}
+      >
+        {(selected) => (
+          <Checkbox
+            checked={!!selected}
+            disabled={!row.getCanSelect()}
+            onCheckedChange={(checked) => {
+              row.toggleSelected(checked)
+            }}
+            aria-label={`Select ${row.original.name}`}
+          />
+        )}
+      </Subscribe>
+    ),
+  }),
+
   columnHelper.accessor('name', {
     header: 'Client',
+    enableHiding: false,
 
     cell: ({ row }) => (
       <ClientIdentity client={row.original} />
@@ -97,4 +162,23 @@ export const clientColumns = columnHelper.columns([
       </span>
     ),
   }),
-])
+
+  columnHelper.display({
+    id: 'actions',
+    header: 'Actions',
+    enableHiding: false,
+    cell: ({ row }) => (
+      <ClientRowActions
+        client={row.original}
+        onView={actions.onView}
+        onEdit={actions.onEdit}
+        onArchive={actions.onArchive}
+        onRestore={actions.onRestore}
+        disabled={actionsDisabled}
+      />
+    ),
+  }),
+  ])
+}
+
+export const clientColumns = createClientColumns()

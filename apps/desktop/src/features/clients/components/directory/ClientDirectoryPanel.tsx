@@ -1,3 +1,8 @@
+import type {
+  Dispatch,
+  SetStateAction,
+} from 'react'
+
 import {
   Users,
   LoaderCircle,
@@ -31,8 +36,33 @@ import {
   ClientDirectoryPagination,
 } from './ClientDirectoryPagination'
 
+import {
+  ClientDirectoryToolbar,
+} from './ClientDirectoryToolbar'
+
+import {
+  ClientColumnVisibilityMenu,
+} from './ClientColumnVisibilityMenu'
+
+import type {
+  useClientColumnVisibility,
+} from '../../hooks/use-client-column-visibility'
+
+import type {
+  ClientRowActionHandlers,
+} from './client-row-actions.types'
+
 interface ClientDirectoryPanelProps {
+  actions?: ClientRowActionHandlers
+  actionsDisabled?: boolean
+  columns?: ReturnType<typeof useClientColumnVisibility>
   data?: PaginatedResponse<ClientDirectoryItem>
+
+  onClearSelection?: () => void
+  rowSelection?: Record<string, true>
+  onRowSelectionChange?: Dispatch<
+    SetStateAction<Record<string, true>>
+  >
 
   isPending: boolean
   isFetching: boolean
@@ -40,6 +70,7 @@ interface ClientDirectoryPanelProps {
   isError: boolean
   error: Error | null
 
+  onRefresh?: () => void
   onRetry: () => void
   onResetFilters: () => void
   onPageChange: (page: number) => void
@@ -47,21 +78,28 @@ interface ClientDirectoryPanelProps {
 }
 
 export function ClientDirectoryPanel({
+  actions,
+  actionsDisabled = false,
+  columns,
   data,
+  onClearSelection,
+  rowSelection,
+  onRowSelectionChange,
   isPending,
   isFetching,
   isPlaceholderData,
   isError,
   error,
+  onRefresh,
   onRetry,
   onResetFilters,
   onPageChange,
   onPageSizeChange,
 }: ClientDirectoryPanelProps) {
   return (
-    <Card className="min-w-0 gap-0 overflow-hidden rounded-md p-0 shadow-none">
-      <div className="flex min-h-12 items-center justify-between gap-3 border-b border-border px-3 py-2">
-        <div className="flex flex-col gap-0.5">
+    <Card className="flex min-h-0 min-w-0 flex-1 flex-col gap-0 overflow-hidden rounded-md bg-card p-0 text-card-foreground shadow-none">
+      <div className="flex min-h-11 min-w-0 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border px-3 py-1.5">
+        <div className="flex min-w-0 flex-col gap-0.5">
           <h2 className="text-[14px] font-semibold">
             Client Directory
           </h2>
@@ -76,7 +114,7 @@ export function ClientDirectoryPanel({
         {isFetching && (
           <div
             role="status"
-            className="flex items-center gap-2 text-[11px] text-muted-foreground"
+            className="ml-auto flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] text-muted-foreground"
           >
             <LoaderCircle
               className="size-3.5 animate-spin motion-reduce:animate-none"
@@ -88,15 +126,38 @@ export function ClientDirectoryPanel({
         )}
       </div>
 
+      <ClientDirectoryToolbar
+        columnsControl={
+          columns ? (
+            <ClientColumnVisibilityMenu
+              visibility={columns.columnVisibility}
+              onVisibilityChange={columns.setColumnVisible}
+              onReset={columns.resetColumnVisibility}
+            />
+          ) : undefined
+        }
+        selectedCount={
+          isPlaceholderData || isPending || isError
+            ? 0
+            : data?.items.filter(
+                (client) => rowSelection?.[client.id]
+              ).length ?? 0
+        }
+        onClearSelection={onClearSelection}
+        onRefresh={onRefresh ?? onRetry}
+        onReset={onResetFilters}
+        isRefreshing={isFetching}
+      />
+
       {isPending ? (
-        <div className="p-3">
+        <div className="min-h-0 flex-1 overflow-auto p-3">
           <LoadingState
             title="Loading clients..."
             description="Retrieving client records."
           />
         </div>
       ) : isError ? (
-        <div className="p-3">
+        <div className="min-h-0 flex-1 overflow-auto p-3">
           <ErrorState
             title="Unable to load clients"
             description={
@@ -107,7 +168,7 @@ export function ClientDirectoryPanel({
           />
         </div>
       ) : !data || data.items.length === 0 ? (
-        <div className="p-3">
+        <div className="min-h-0 flex-1 overflow-auto p-3">
           <EmptyState
             icon={Users}
             title="No clients found"
@@ -125,21 +186,29 @@ export function ClientDirectoryPanel({
           />
         </div>
       ) : (
-        <>
-          <ClientDirectoryTable
-            clients={data.items}
-            isRefreshing={isFetching}
-          />
+        <ClientDirectoryTable
+          actions={actions}
+          actionsDisabled={actionsDisabled}
+          clients={data.items}
+          columnVisibility={columns?.columnVisibility}
+          onColumnVisibilityChange={columns?.setColumnVisibility}
+          rowSelection={rowSelection}
+          onRowSelectionChange={onRowSelectionChange}
+          isRefreshing={
+            isFetching || isPlaceholderData
+          }
+        />
+      )}
 
-          <ClientDirectoryPagination
-            meta={data.meta}
-            disabled={
-              isPlaceholderData || isFetching
-            }
-            onPageChange={onPageChange}
-            onPageSizeChange={onPageSizeChange}
-          />
-        </>
+      {data && !isPending && !isError && (
+        <ClientDirectoryPagination
+          meta={data.meta}
+          disabled={
+            isPlaceholderData || isFetching
+          }
+          onPageChange={onPageChange}
+          onPageSizeChange={onPageSizeChange}
+        />
       )}
     </Card>
   )

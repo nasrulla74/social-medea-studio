@@ -1,8 +1,15 @@
+import { resolve } from 'node:path'
 import assert from 'node:assert/strict'
 import { createServer } from 'vite'
 
 const server = await createServer({
   configFile: false,
+
+  resolve: {
+    alias: {
+      '@': resolve(process.cwd(), 'src'),
+    },
+  },
 
   server: {
     middlewareMode: true,

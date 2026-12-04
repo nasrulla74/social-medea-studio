@@ -5,12 +5,24 @@
 
 @custom-variant dark (&:is(.dark *));
 :root {
+  color-scheme: light;
   font-family: 'Geist Variable', system-ui, sans-serif;
   font-size: 13px;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   --workspace-background: #f7f7f8;
+
+  /* Semantic colors */
+  --success: #047857;
+  --warning: #b45309;
+  --danger: #dc2626;
+  --info: #475569;
+  --neutral: #71717a;
+
+  /* Interactive surfaces */
+  --table-row-hover: #f4f4f5;
+  --table-row-selected: #eaeaec;
   --background: #ffffff;
   --foreground: #18181b;
   --card: #ffffff;
@@ -89,6 +101,13 @@ button:focus-visible {
 }
 
 @theme inline {
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
+  --color-neutral: var(--neutral);
+  --color-table-row-hover: var(--table-row-hover);
+  --color-table-row-selected: var(--table-row-selected);
   --font-heading:
     var(--font-sans);
   --font-sans:
@@ -172,7 +191,19 @@ button:focus-visible {
 }
 
 .dark {
+  color-scheme: dark;
   --workspace-background: #18181b;
+
+  /* Semantic colors */
+  --success: #34d399;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --info: #94a3b8;
+  --neutral: #a1a1aa;
+
+  /* Interactive surfaces */
+  --table-row-hover: #27272a;
+  --table-row-selected: #303034;
   --background: #202024;
   --foreground: #f4f4f5;
   --card: #202024;

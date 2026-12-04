@@ -1,7 +1,6 @@
 import type { LucideIcon } from 'lucide-react'
 
 import { Card } from '@/components/ui/card'
-
 import { cn } from '@/lib/utils'
 
 interface ClientStatCardProps {
@@ -26,7 +25,7 @@ export function ClientStatCard({
   const content = (
     <>
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[12px] text-muted-foreground">
+        <span className="min-w-0 text-[12px] text-muted-foreground">
           {label}
         </span>
 
@@ -37,12 +36,12 @@ export function ClientStatCard({
         />
       </div>
 
-      <div className="text-[24px] font-semibold leading-tight tabular-nums">
+      <div className="text-[22px] font-semibold leading-tight tabular-nums text-card-foreground">
         {value.toLocaleString()}
       </div>
 
       {description && (
-        <div className="text-[11px] text-muted-foreground">
+        <div className="min-w-0 wrap-anywhere text-[11px] text-muted-foreground">
           {description}
         </div>
       )}
@@ -53,7 +52,7 @@ export function ClientStatCard({
     <Card
       className={cn(
         'min-w-0 gap-0 rounded-md p-0 shadow-none',
-        selected && 'border-ring',
+        selected && 'border-ring bg-muted',
         className
       )}
     >
@@ -63,16 +62,17 @@ export function ClientStatCard({
           onClick={onClick}
           aria-pressed={selected}
           className={cn(
-            'flex min-h-[92px] w-full flex-col',
-            'gap-2 rounded-md p-3 text-left',
-            'transition-colors hover:bg-muted/50',
-            'focus-visible:outline focus-visible:outline-ring'
+            'flex min-h-[76px] w-full min-w-0 flex-col',
+            'gap-1 rounded-md p-2.5 text-left',
+            'transition-colors motion-reduce:transition-none',
+            !selected && 'hover:bg-muted/50',
+            'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring'
           )}
         >
           {content}
         </button>
       ) : (
-        <div className="flex min-h-[92px] flex-col gap-2 p-3">
+        <div className="flex min-h-[76px] min-w-0 flex-col gap-1 p-2.5">
           {content}
         </div>
       )}
