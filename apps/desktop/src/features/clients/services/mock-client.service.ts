@@ -1,4 +1,20 @@
 import type {
+  Service,
+  ServicePackage,
+  ClientService as ClientServiceRecord,
+  ClientSubscription,
+} from '@social-medea/shared-types'
+
+import type {
+  ServiceRequest,
+  ServicePackageRequest,
+  ClientServiceRequest,
+  SubscriptionRequest,
+} from '../schemas/service-management.schema'
+
+import { ServiceManagementRepository } from './service-management.repository'
+
+import type {
   ClientContact,
 } from '@social-medea/shared-types'
 
@@ -85,6 +101,9 @@ export class MockClientService implements ClientService {
     services: structuredClone(MOCK_CLIENT_SERVICES),
     socialAccounts: structuredClone(MOCK_SOCIAL_ACCOUNTS),
   }
+
+  private readonly serviceManagement =
+    new ServiceManagementRepository(this.relations.services)
 
   private nextClientNumber =
     Math.max(
@@ -670,6 +689,76 @@ export class MockClientService implements ClientService {
     return structuredClone(contact)
   }
 
+
+  async listServiceCatalogue(includeArchived = false): Promise<Service[]> {
+    return this.serviceManagement.listServices(includeArchived)
+  }
+
+  async saveCatalogueService(request: ServiceRequest, id?: EntityId): Promise<Service> {
+    return this.serviceManagement.saveService(request, id)
+  }
+
+  async archiveCatalogueService(id: EntityId, archived: boolean): Promise<Service> {
+    return this.serviceManagement.archiveService(id, archived)
+  }
+
+  async listServicePackages(includeArchived = false): Promise<ServicePackage[]> {
+    return this.serviceManagement.listPackages(includeArchived)
+  }
+
+  async saveServicePackage(request: ServicePackageRequest, id?: EntityId): Promise<ServicePackage> {
+    return this.serviceManagement.savePackage(request, id)
+  }
+
+  async archiveServicePackage(id: EntityId, archived: boolean): Promise<ServicePackage> {
+    return this.serviceManagement.archivePackage(id, archived)
+  }
+
+  async listClientServices(clientId: EntityId, includeArchived = false): Promise<ClientServiceRecord[]> {
+    this.findClient(clientId)
+    return this.serviceManagement.listAssignments(clientId, includeArchived)
+  }
+
+  async saveClientService(clientId: EntityId, request: ClientServiceRequest, id?: EntityId): Promise<ClientServiceRecord> {
+    this.ensureNotArchived(this.findClient(clientId))
+
+    if (request.brandId && !this.relations.brands.some(
+      brand => brand.id === request.brandId &&
+        brand.clientId === clientId &&
+        brand.workspaceId === MOCK_WORKSPACE_ID &&
+        brand.archivedAt === null
+    )) {
+      throw new ClientServiceError(
+        'VALIDATION_ERROR',
+        'Select a valid brand for this client.'
+      )
+    }
+
+    this.validateAccountManager(request.assignedTo)
+
+    return this.serviceManagement.saveAssignment(clientId, request, id)
+  }
+
+  async archiveClientService(clientId: EntityId, id: EntityId, archived: boolean): Promise<ClientServiceRecord> {
+    this.ensureNotArchived(this.findClient(clientId))
+    return this.serviceManagement.archiveAssignment(clientId, id, archived)
+  }
+
+  async listClientSubscriptions(clientId: EntityId, includeArchived = false): Promise<ClientSubscription[]> {
+    this.findClient(clientId)
+    return this.serviceManagement.listSubscriptions(clientId, includeArchived)
+  }
+
+  async saveClientSubscription(clientId: EntityId, request: SubscriptionRequest, id?: EntityId): Promise<ClientSubscription> {
+    this.ensureNotArchived(this.findClient(clientId))
+    return this.serviceManagement.saveSubscription(clientId, request, id)
+  }
+
+  async archiveClientSubscription(clientId: EntityId, id: EntityId, archived: boolean): Promise<ClientSubscription> {
+    this.ensureNotArchived(this.findClient(clientId))
+    return this.serviceManagement.archiveSubscription(clientId, id, archived)
+  }
+
   async getOverview(
     id: EntityId
   ): Promise<ClientOverview> {
@@ -798,7 +887,9 @@ export class MockClientService implements ClientService {
         brands: brands.length,
         socialAccounts: socialAccounts.length,
         activeServices: services.length,
-        activeSubscriptions: 0,
+        activeSubscriptions: this.serviceManagement
+          .listSubscriptions(id)
+          .filter(item => item.status === 'active').length,
       },
 
       primaryContact,

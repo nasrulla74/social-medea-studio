@@ -1,4 +1,18 @@
 import type {
+  Service,
+  ServicePackage,
+  ClientService as ClientServiceRecord,
+  ClientSubscription,
+} from '@social-medea/shared-types'
+
+import type {
+  ServiceRequest,
+  ServicePackageRequest,
+  ClientServiceRequest,
+  SubscriptionRequest,
+} from '../schemas/service-management.schema'
+
+import type {
   ClientContact,
 } from '@social-medea/shared-types'
 
@@ -96,4 +110,28 @@ export interface ClientService {
     clientId: EntityId,
     contactId: EntityId
   ): Promise<ClientContact>
+
+  listServiceCatalogue(includeArchived?: boolean): Promise<Service[]>
+
+  saveCatalogueService(request: ServiceRequest, id?: EntityId): Promise<Service>
+
+  archiveCatalogueService(id: EntityId, archived: boolean): Promise<Service>
+
+  listServicePackages(includeArchived?: boolean): Promise<ServicePackage[]>
+
+  saveServicePackage(request: ServicePackageRequest, id?: EntityId): Promise<ServicePackage>
+
+  archiveServicePackage(id: EntityId, archived: boolean): Promise<ServicePackage>
+
+  listClientServices(clientId: EntityId, includeArchived?: boolean): Promise<ClientServiceRecord[]>
+
+  saveClientService(clientId: EntityId, request: ClientServiceRequest, id?: EntityId): Promise<ClientServiceRecord>
+
+  archiveClientService(clientId: EntityId, id: EntityId, archived: boolean): Promise<ClientServiceRecord>
+
+  listClientSubscriptions(clientId: EntityId, includeArchived?: boolean): Promise<ClientSubscription[]>
+
+  saveClientSubscription(clientId: EntityId, request: SubscriptionRequest, id?: EntityId): Promise<ClientSubscription>
+
+  archiveClientSubscription(clientId: EntityId, id: EntityId, archived: boolean): Promise<ClientSubscription>
 }

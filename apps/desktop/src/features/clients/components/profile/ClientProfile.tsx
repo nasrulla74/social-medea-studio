@@ -1,3 +1,4 @@
+import { ClientServices } from '../services/ClientServices'
 import { ClientContactsPanel } from '../contacts/ClientContactsPanel'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
@@ -526,44 +527,11 @@ export function ClientProfile({
       )}
 
       {activeTab === 'Services' && (
-        <ProfileSection title="Services and subscriptions">
-          <div className="mb-3">
-            <ProfileFields>
-              <ProfileField label="Active services" value={String(counts.activeServices)} />
-              <ProfileField label="Active subscriptions" value={String(counts.activeSubscriptions)} />
-            </ProfileFields>
-          </div>
-
-          <div className="flex flex-col gap-2">
-            {data.activeServices.map((service) => (
-              <div
-                key={service.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3"
-              >
-                <div>
-                  <p className="text-xs font-medium">
-                    {service.name}
-                  </p>
-
-                  <p className="mt-1 text-[11px] text-muted-foreground">
-                    {service.billingCycle.replace(/_/g, ' ')}
-                  </p>
-                </div>
-
-                <span className="text-xs font-medium tabular-nums">
-                  {service.price.currencyCode} {service.price.amount}
-                </span>
-              </div>
-            ))}
-          </div>
-
-          {data.activeServices.length === 0 && (
-            <ProfileMessage
-              title="No active services"
-              description="Service and subscription management will be connected in Step 6.9."
-            />
-          )}
-        </ProfileSection>
+        <ClientServices
+          clientId={clientId}
+          readOnly={isArchived}
+          disabled={disabled}
+        />
       )}
 
       {activeTab === 'Activity' && (
