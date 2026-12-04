@@ -1,6 +1,7 @@
 import { useClientForm } from '../hooks/use-client-form'
 import { ClientFormDialog } from '../components/forms'
 import { useState } from 'react'
+import { ClientProfile } from '../components/profile/ClientProfile'
 
 import {
   OperationNotification,
@@ -74,11 +75,14 @@ export function ClientsPage() {
   const directory = useClientDirectory()
   const clientForm = useClientForm()
 
+  const [selectedClientId, setSelectedClientId] =
+    useState<string | null>(null)
+
   const lifecycle = useClientLifecycle()
 
   const rowActions: ClientRowActionHandlers = {
     onView: (client) => {
-      console.info('[Client action] View:', client.id)
+      setSelectedClientId(client.id)
     },
     onEdit: (client) => {
       void clientForm.openEdit(client)
@@ -130,6 +134,26 @@ export function ClientsPage() {
 
   return (
     <PageContainer className="min-h-0 flex-1">
+      {selectedClientId ? (
+        <ClientProfile
+          key={selectedClientId}
+          clientId={selectedClientId}
+          onBack={() => setSelectedClientId(null)}
+          onEdit={(client) => {
+            void clientForm.openEdit(client)
+          }}
+          onArchive={lifecycle.openArchive}
+          onRestore={lifecycle.openRestore}
+          disabled={
+            lifecycle.isPending ||
+            !!lifecycle.archiveTarget ||
+            !!lifecycle.restoreTarget ||
+            clientForm.isPending ||
+            !!clientForm.target
+          }
+        />
+      ) : (
+        <>
       <PageHeader
         title="Clients"
         description="Manage clients and agency relationships."
@@ -275,6 +299,9 @@ export function ClientsPage() {
           directory.setPageSize
         }
       />
+        </>
+      )}
+
       {lifecycle.archiveTarget && (
         <ClientArchiveDialog
           key={lifecycle.archiveTarget.id}
