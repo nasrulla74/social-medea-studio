@@ -1,3 +1,9 @@
+import type { SocialAccount as ManagedSocialAccount } from '@social-medea/shared-types'
+import type { SocialAccountRequest } from '../schemas/social-account.schema'
+
+import type { Brand } from '@social-medea/shared-types'
+import type { BrandRequest } from '../schemas/brand.schema'
+
 import type {
   Service,
   ServicePackage,
@@ -134,4 +140,38 @@ export interface ClientService {
   saveClientSubscription(clientId: EntityId, request: SubscriptionRequest, id?: EntityId): Promise<ClientSubscription>
 
   archiveClientSubscription(clientId: EntityId, id: EntityId, archived: boolean): Promise<ClientSubscription>
+
+  listBrands(
+    clientId: EntityId,
+    includeArchived?: boolean
+  ): Promise<Brand[]>
+
+  saveBrand(
+    clientId: EntityId,
+    request: BrandRequest,
+    id?: EntityId
+  ): Promise<Brand>
+
+  archiveBrand(
+    clientId: EntityId,
+    id: EntityId,
+    archived: boolean
+  ): Promise<Brand>
+
+  listSocialAccounts(
+    clientId: EntityId,
+    includeArchived?: boolean
+  ): Promise<ManagedSocialAccount[]>
+
+  saveSocialAccount(
+    clientId: EntityId,
+    request: SocialAccountRequest,
+    id?: EntityId
+  ): Promise<ManagedSocialAccount>
+
+  archiveSocialAccount(
+    clientId: EntityId,
+    id: EntityId,
+    archived: boolean
+  ): Promise<ManagedSocialAccount>
 }

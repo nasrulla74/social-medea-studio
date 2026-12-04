@@ -1,3 +1,7 @@
+import { ClientSocialAccountsPanel } from '../social-accounts/ClientSocialAccountsPanel'
+
+import { ClientBrandsPanel } from '../brands/ClientBrandsPanel'
+
 import { ClientServices } from '../services/ClientServices'
 import { ClientContactsPanel } from '../contacts/ClientContactsPanel'
 import { useState } from 'react'
@@ -8,7 +12,6 @@ import {
   Archive,
   ArchiveRestore,
   Pencil,
-  Building2,
   Users,
   Palette,
   Share2,
@@ -109,27 +112,6 @@ function ProfileFields({
   )
 }
 
-function ProfileMessage({
-  title,
-  description,
-}: {
-  title: string
-  description: string
-}) {
-  return (
-    <div className="rounded-lg border border-dashed border-border px-4 py-10 text-center">
-      <Building2 className="mx-auto mb-3 size-6 text-muted-foreground" />
-
-      <h3 className="text-sm font-medium">
-        {title}
-      </h3>
-
-      <p className="mt-1 text-xs text-muted-foreground">
-        {description}
-      </p>
-    </div>
-  )
-}
 
 export function ClientProfile({
   clientId,
@@ -509,21 +491,21 @@ export function ClientProfile({
       )}
 
       {activeTab === 'Brands' && (
-        <ProfileSection title={`Brands (${counts.brands})`}>
-          <ProfileMessage
-            title="Brand workspace"
-            description={`${counts.brands} linked brand records. Brand management will be connected to this workspace.`}
-          />
-        </ProfileSection>
+        <ClientBrandsPanel
+          key={clientId}
+          clientId={clientId}
+          readOnly={isArchived}
+          disabled={disabled}
+        />
       )}
 
       {activeTab === 'Social Accounts' && (
-        <ProfileSection title={`Social accounts (${counts.socialAccounts})`}>
-          <ProfileMessage
-            title="Social account management"
-            description="Account management and platform connections will be implemented in Step 6.10."
-          />
-        </ProfileSection>
+        <ClientSocialAccountsPanel
+          key={clientId}
+          clientId={clientId}
+          readOnly={isArchived}
+          disabled={disabled}
+        />
       )}
 
       {activeTab === 'Services' && (

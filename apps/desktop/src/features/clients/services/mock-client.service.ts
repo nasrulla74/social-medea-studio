@@ -1,3 +1,16 @@
+import {
+  createDefaultSocialCapabilities as defaultAccountCapabilities,
+  type SocialAccount as ManagedSocialAccount,
+} from '@social-medea/shared-types'
+
+import {
+  socialAccountSchema,
+  type SocialAccountRequest,
+} from '../schemas/social-account.schema'
+
+import type { Brand } from '@social-medea/shared-types'
+import { brandSchema, type BrandRequest } from '../schemas/brand.schema'
+
 import type {
   Service,
   ServicePackage,
@@ -757,6 +770,410 @@ export class MockClientService implements ClientService {
   async archiveClientSubscription(clientId: EntityId, id: EntityId, archived: boolean): Promise<ClientSubscription> {
     this.ensureNotArchived(this.findClient(clientId))
     return this.serviceManagement.archiveSubscription(clientId, id, archived)
+  }
+
+
+  private findBrand(clientId: EntityId, id: EntityId): Brand {
+    this.findClient(clientId)
+
+    const brand = this.relations.brands.find(item =>
+      item.clientId === clientId &&
+      item.workspaceId === MOCK_WORKSPACE_ID &&
+      item.id === id
+    )
+
+    if (!brand) {
+      throw new ClientServiceError(
+        'NOT_FOUND',
+        'Brand could not be found.'
+      )
+    }
+
+    return brand
+  }
+
+  async listBrands(
+    clientId: EntityId,
+    includeArchived = false
+  ): Promise<Brand[]> {
+    this.findClient(clientId)
+
+    return structuredClone(
+      this.relations.brands
+        .filter(item =>
+          item.clientId === clientId &&
+          item.workspaceId === MOCK_WORKSPACE_ID &&
+          (includeArchived || item.archivedAt === null)
+        )
+        .sort((a, b) =>
+          Number(b.isPrimary) - Number(a.isPrimary) ||
+          a.name.localeCompare(b.name)
+        )
+    )
+  }
+
+  async saveBrand(
+    clientId: EntityId,
+    request: BrandRequest,
+    id?: EntityId
+  ): Promise<Brand> {
+    const client = this.findClient(clientId)
+    this.ensureNotArchived(client)
+
+    const data = this.validate(brandSchema, request)
+    const existing = id ? this.findBrand(clientId, id) : null
+
+    if (existing?.archivedAt) {
+      throw new ClientServiceError(
+        'RESOURCE_ARCHIVED',
+        'Restore this brand before editing.'
+      )
+    }
+
+    const timestamp = new Date().toISOString()
+
+    const nextNumber = Math.max(
+      0,
+      ...this.relations.brands.map(
+        item => Number(item.code.split('-')[1]) || 0
+      )
+    ) + 1
+
+    const brand: Brand = {
+      id: existing?.id ?? crypto.randomUUID(),
+      workspaceId: MOCK_WORKSPACE_ID,
+      clientId,
+      code: existing?.code ??
+        `BR-${String(nextNumber).padStart(5, '0')}`,
+      name: data.name,
+      tagline: data.tagline,
+      description: data.description,
+      industry: data.industry,
+      status: data.status,
+      website: data.website,
+      mission: data.mission,
+      vision: data.vision,
+      values: [...new Set(data.values)],
+      visualIdentity: {
+        logos: {
+          primaryUrl: data.logoUrl,
+          secondaryUrl: existing?.visualIdentity?.logos.secondaryUrl ?? null,
+          iconUrl: existing?.visualIdentity?.logos.iconUrl ?? null,
+          lightUrl: existing?.visualIdentity?.logos.lightUrl ?? null,
+          darkUrl: existing?.visualIdentity?.logos.darkUrl ?? null,
+        },
+        primaryColor: data.primaryColor
+          ? {
+              name: existing?.visualIdentity?.primaryColor?.hex === data.primaryColor
+                ? existing.visualIdentity.primaryColor.name
+                : 'Primary',
+              hex: data.primaryColor,
+            }
+          : null,
+        secondaryColor: data.secondaryColor
+          ? {
+              name: existing?.visualIdentity?.secondaryColor?.hex === data.secondaryColor
+                ? existing.visualIdentity.secondaryColor.name
+                : 'Secondary',
+              hex: data.secondaryColor,
+            }
+          : null,
+        accentColors: existing?.visualIdentity?.accentColors ?? [],
+        typography: {
+          headingFont: data.headingFont,
+          bodyFont: data.bodyFont,
+          accentFont: existing?.visualIdentity?.typography.accentFont ?? null,
+        },
+        visualStyle: data.visualStyle,
+        guidelinesUrl: data.guidelinesUrl,
+      },
+      voice: {
+        tones: [...new Set(data.tones)],
+        personality: existing?.voice?.personality ?? [],
+        writingStyle: data.writingStyle,
+        guidelines: data.voiceGuidelines,
+        preferredWords: existing?.voice?.preferredWords ?? [],
+        prohibitedWords: existing?.voice?.prohibitedWords ?? [],
+        exampleMessages: existing?.voice?.exampleMessages ?? [],
+      },
+      audiences: existing?.audiences ?? [],
+      contentGuidelines: {
+        contentPillars: existing?.contentGuidelines?.contentPillars ?? [],
+        preferredTopics: existing?.contentGuidelines?.preferredTopics ?? [],
+        prohibitedTopics: existing?.contentGuidelines?.prohibitedTopics ?? [],
+        keywords: existing?.contentGuidelines?.keywords ?? [],
+        hashtags: existing?.contentGuidelines?.hashtags ?? [],
+        contentLanguages: existing?.contentGuidelines?.contentLanguages ?? [],
+        callToActionExamples: existing?.contentGuidelines?.callToActionExamples ?? [],
+        additionalInstructions: data.contentInstructions,
+      },
+      isPrimary: data.isPrimary,
+      tags: [...new Set(data.tags)],
+      createdAt: existing?.createdAt ?? timestamp,
+      createdBy: existing ? existing.createdBy : MOCK_ADMIN_ID,
+      updatedAt: timestamp,
+      updatedBy: MOCK_ADMIN_ID,
+      archivedAt: null,
+      archivedBy: null,
+    }
+
+    if (brand.isPrimary) {
+      for (const item of this.relations.brands) {
+        if (
+          item.clientId === clientId &&
+          item.workspaceId === MOCK_WORKSPACE_ID &&
+          item.id !== brand.id &&
+          item.isPrimary
+        ) {
+          item.isPrimary = false
+          item.updatedAt = timestamp
+          item.updatedBy = MOCK_ADMIN_ID
+        }
+      }
+    }
+
+    if (existing) {
+      Object.assign(existing, brand)
+    } else {
+      this.relations.brands.push(brand)
+    }
+
+    return structuredClone(brand)
+  }
+
+  async archiveBrand(
+    clientId: EntityId,
+    id: EntityId,
+    archived: boolean
+  ): Promise<Brand> {
+    this.ensureNotArchived(this.findClient(clientId))
+
+    const brand = this.findBrand(clientId, id)
+
+    if (Boolean(brand.archivedAt) === archived) {
+      return structuredClone(brand)
+    }
+
+    const timestamp = new Date().toISOString()
+
+    brand.status = archived ? 'archived' : 'inactive'
+    brand.archivedAt = archived ? timestamp : null
+    brand.archivedBy = archived ? MOCK_ADMIN_ID : null
+    brand.isPrimary = false
+    brand.updatedAt = timestamp
+    brand.updatedBy = MOCK_ADMIN_ID
+
+    return structuredClone(brand)
+  }
+
+
+  private findSocialAccount(
+    clientId: EntityId,
+    id: EntityId
+  ): ManagedSocialAccount {
+    this.findClient(clientId)
+
+    const account = this.relations.socialAccounts.find(item =>
+      item.id === id &&
+      item.clientId === clientId &&
+      item.workspaceId === MOCK_WORKSPACE_ID
+    )
+
+    if (!account) {
+      throw new ClientServiceError(
+        'NOT_FOUND',
+        'Social account could not be found.'
+      )
+    }
+
+    return account
+  }
+
+  async listSocialAccounts(
+    clientId: EntityId,
+    includeArchived = false
+  ): Promise<ManagedSocialAccount[]> {
+    this.findClient(clientId)
+
+    return structuredClone(
+      this.relations.socialAccounts
+        .filter(item =>
+          item.clientId === clientId &&
+          item.workspaceId === MOCK_WORKSPACE_ID &&
+          (includeArchived || item.archivedAt === null)
+        )
+        .sort((a, b) =>
+          a.displayName.localeCompare(b.displayName) ||
+          a.platform.localeCompare(b.platform)
+        )
+    )
+  }
+
+  async saveSocialAccount(
+    clientId: EntityId,
+    request: SocialAccountRequest,
+    id?: EntityId
+  ): Promise<ManagedSocialAccount> {
+    const client = this.findClient(clientId)
+    this.ensureNotArchived(client)
+
+    const data = this.validate(socialAccountSchema, request)
+    const brand = this.findBrand(clientId, data.brandId)
+
+    if (brand.archivedAt) {
+      throw new ClientServiceError(
+        'RESOURCE_ARCHIVED',
+        'Restore the associated brand before managing this account.'
+      )
+    }
+
+    const existing = id
+      ? this.findSocialAccount(clientId, id)
+      : null
+
+    if (existing?.archivedAt) {
+      throw new ClientServiceError(
+        'RESOURCE_ARCHIVED',
+        'Restore this account before editing.'
+      )
+    }
+
+    const identityChanged = Boolean(existing && (
+      existing.platform !== data.platform ||
+      existing.platformAccountId !== data.platformAccountId ||
+      existing.connection.provider !== data.provider ||
+      existing.username !== data.username
+    ))
+
+    if (existing?.connection.status === 'connected' && identityChanged) {
+      throw new ClientServiceError(
+        'CONFLICT',
+        'Disconnect this account through its provider before changing its identity.'
+      )
+    }
+
+    if (data.platformAccountId) {
+      const duplicate = this.relations.socialAccounts.some(item =>
+        item.workspaceId === MOCK_WORKSPACE_ID &&
+        item.id !== id &&
+        item.platform === data.platform &&
+        item.platformAccountId === data.platformAccountId
+      )
+
+      if (duplicate) {
+        throw new ClientServiceError(
+          'CONFLICT',
+          'This platform account ID is already registered.'
+        )
+      }
+    }
+
+    const timestamp = new Date().toISOString()
+
+    const connection = existing && !identityChanged
+      ? structuredClone(existing.connection)
+      : {
+          provider: data.provider,
+          status: 'not_connected' as const,
+          connectedAt: null,
+          disconnectedAt: null,
+          authorizationExpiresAt: null,
+          lastVerifiedAt: null,
+          lastSuccessfulSyncAt: null,
+          requiresReauthorization: false,
+          lastErrorCode: null,
+        }
+
+    const capabilities = existing && !identityChanged
+      ? structuredClone(existing.capabilities)
+      : defaultAccountCapabilities()
+
+    const publishingAllowed =
+      data.isActive &&
+      brand.status === 'active' &&
+      client.status === 'active' &&
+      connection.status === 'connected' &&
+      capabilities.canPublish
+
+    if (data.publishingEnabled && !publishingAllowed) {
+      throw new ClientServiceError(
+        'VALIDATION_ERROR',
+        'Publishing requires an active client, brand and account with a verified connection and publishing capability.'
+      )
+    }
+
+    const account: ManagedSocialAccount = {
+      id: existing?.id ?? crypto.randomUUID(),
+      workspaceId: MOCK_WORKSPACE_ID,
+      clientId,
+      brandId: data.brandId,
+      platform: data.platform,
+      accountType: data.accountType,
+      platformAccountId: data.platformAccountId,
+      displayName: data.displayName,
+      username: data.username,
+      profileUrl: data.profileUrl,
+      avatarUrl: data.avatarUrl,
+      connection,
+      capabilities,
+      stats: identityChanged ? null : existing?.stats ?? null,
+      timezone: data.timezone,
+      publishingEnabled: data.publishingEnabled,
+      requiresApproval: data.requiresApproval,
+      isActive: data.isActive,
+      tags: data.tags,
+      notes: data.notes,
+      createdAt: existing?.createdAt ?? timestamp,
+      createdBy: existing ? existing.createdBy : MOCK_ADMIN_ID,
+      updatedAt: timestamp,
+      updatedBy: MOCK_ADMIN_ID,
+      archivedAt: null,
+      archivedBy: null,
+    }
+
+    if (existing) {
+      Object.assign(existing, account)
+    } else {
+      this.relations.socialAccounts.push(account)
+    }
+
+    return structuredClone(account)
+  }
+
+  async archiveSocialAccount(
+    clientId: EntityId,
+    id: EntityId,
+    archived: boolean
+  ): Promise<ManagedSocialAccount> {
+    this.ensureNotArchived(this.findClient(clientId))
+
+    const account = this.findSocialAccount(clientId, id)
+
+    if (Boolean(account.archivedAt) === archived) {
+      return structuredClone(account)
+    }
+
+    if (!archived) {
+      const brand = this.findBrand(clientId, account.brandId)
+
+      if (brand.archivedAt) {
+        throw new ClientServiceError(
+          'RESOURCE_ARCHIVED',
+          'Restore the associated brand first.'
+        )
+      }
+    }
+
+    const timestamp = new Date().toISOString()
+
+    account.archivedAt = archived ? timestamp : null
+    account.archivedBy = archived ? MOCK_ADMIN_ID : null
+    account.isActive = false
+    account.publishingEnabled = false
+    account.updatedAt = timestamp
+    account.updatedBy = MOCK_ADMIN_ID
+
+    return structuredClone(account)
   }
 
   async getOverview(
