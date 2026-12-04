@@ -16,6 +16,8 @@ interface ClientDirectoryToolbarProps {
   selectedCount?: number
   onClearSelection?: () => void
   searchControl?: ReactNode
+  filterControl?: ReactNode
+  sortControl?: ReactNode
 
   onRefresh: () => void
   onReset: () => void
@@ -33,6 +35,8 @@ export function ClientDirectoryToolbar({
   selectedCount = 0,
   onClearSelection,
   searchControl,
+  filterControl,
+  sortControl,
   onRefresh,
   onReset,
   onFilter,
@@ -50,6 +54,8 @@ export function ClientDirectoryToolbar({
     >
       <div className="flex min-w-0 flex-[1_1_auto] flex-wrap items-center gap-1">
         {searchControl}
+        {filterControl}
+        {sortControl}
 
         {selectedCount > 0 && (
           <div className="flex shrink-0 items-center gap-1 rounded-md bg-muted pl-2 text-foreground">

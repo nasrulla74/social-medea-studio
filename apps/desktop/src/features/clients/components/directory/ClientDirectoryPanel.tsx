@@ -1,4 +1,5 @@
 import type {
+  ReactNode,
   Dispatch,
   SetStateAction,
 } from 'react'
@@ -53,6 +54,10 @@ import type {
 } from './client-row-actions.types'
 
 interface ClientDirectoryPanelProps {
+  searchControl?: ReactNode
+  filterControl?: ReactNode
+  sortControl?: ReactNode
+  activeFilters?: ReactNode
   actions?: ClientRowActionHandlers
   actionsDisabled?: boolean
   columns?: ReturnType<typeof useClientColumnVisibility>
@@ -78,6 +83,10 @@ interface ClientDirectoryPanelProps {
 }
 
 export function ClientDirectoryPanel({
+  searchControl,
+  filterControl,
+  sortControl,
+  activeFilters,
   actions,
   actionsDisabled = false,
   columns,
@@ -127,6 +136,9 @@ export function ClientDirectoryPanel({
       </div>
 
       <ClientDirectoryToolbar
+        searchControl={searchControl}
+        filterControl={filterControl}
+        sortControl={sortControl}
         columnsControl={
           columns ? (
             <ClientColumnVisibilityMenu
@@ -148,6 +160,8 @@ export function ClientDirectoryPanel({
         onReset={onResetFilters}
         isRefreshing={isFetching}
       />
+
+      {activeFilters}
 
       {isPending ? (
         <div className="min-h-0 flex-1 overflow-auto p-3">

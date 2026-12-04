@@ -9,3 +9,10 @@ export * from './ClientDirectoryToolbar'
 export { ClientColumnVisibilityMenu } from './ClientColumnVisibilityMenu'
 export { ClientArchiveDialog } from './ClientArchiveDialog'
 export { ClientRestoreDialog } from './ClientRestoreDialog'
+
+export {
+  ClientSearch,
+  ClientFilterMenu,
+  ClientSortMenu,
+  ClientActiveFilters,
+} from './ClientDirectoryControls'

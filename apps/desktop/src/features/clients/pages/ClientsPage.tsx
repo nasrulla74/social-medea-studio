@@ -61,6 +61,13 @@ import {
   ClientDirectoryPanel,
 } from '../components/directory/ClientDirectoryPanel'
 
+import {
+  ClientSearch,
+  ClientFilterMenu,
+  ClientSortMenu,
+  ClientActiveFilters,
+} from '../components/directory/ClientDirectoryControls'
+
 export function ClientsPage() {
   const directory = useClientDirectory()
 
@@ -179,6 +186,34 @@ export function ClientsPage() {
       ) : null}
 
       <ClientDirectoryPanel
+        searchControl={
+          <ClientSearch
+            value={directory.search}
+            onChange={directory.setSearch}
+            disabled={lifecycle.isPending}
+          />
+        }
+        filterControl={
+          <ClientFilterMenu
+            query={directory.query}
+            onChange={directory.updateFilters}
+            disabled={lifecycle.isPending}
+          />
+        }
+        sortControl={
+          <ClientSortMenu
+            query={directory.query}
+            onChange={directory.updateFilters}
+            disabled={lifecycle.isPending}
+          />
+        }
+        activeFilters={
+          <ClientActiveFilters
+            query={directory.query}
+            onChange={directory.updateFilters}
+            disabled={lifecycle.isPending}
+          />
+        }
         actions={rowActions}
         actionsDisabled={lifecycle.isPending}
         columns={directory.columns}
