@@ -1,3 +1,5 @@
+import { useClientForm } from '../hooks/use-client-form'
+import { ClientFormDialog } from '../components/forms'
 import { useState } from 'react'
 
 import {
@@ -70,6 +72,7 @@ import {
 
 export function ClientsPage() {
   const directory = useClientDirectory()
+  const clientForm = useClientForm()
 
   const lifecycle = useClientLifecycle()
 
@@ -78,7 +81,7 @@ export function ClientsPage() {
       console.info('[Client action] View:', client.id)
     },
     onEdit: (client) => {
-      console.info('[Client action] Edit:', client.id)
+      void clientForm.openEdit(client)
     },
     onArchive: lifecycle.openArchive,
     onRestore: lifecycle.openRestore,
@@ -131,6 +134,7 @@ export function ClientsPage() {
         title="Clients"
         description="Manage clients and agency relationships."
         actions={
+          <div className="flex items-center gap-2">
           <Button
             type="button"
             variant={
@@ -154,6 +158,23 @@ export function ClientsPage() {
             <Archive className="size-3.5" />
             Archived clients
           </Button>
+
+          <Button
+            type="button"
+            size="sm"
+            disabled={
+              lifecycle.isPending ||
+              !!lifecycle.archiveTarget ||
+              !!lifecycle.restoreTarget ||
+              clientForm.isPending ||
+              !!clientForm.target
+            }
+            onClick={clientForm.openCreate}
+          >
+            <span className="text-base leading-none">+</span>
+            Add Client
+          </Button>
+          </div>
         }
       />
 
@@ -215,7 +236,11 @@ export function ClientsPage() {
           />
         }
         actions={rowActions}
-        actionsDisabled={lifecycle.isPending}
+        actionsDisabled={
+          lifecycle.isPending ||
+          clientForm.isPending ||
+          !!clientForm.target
+        }
         columns={directory.columns}
         data={clients.data}
         onClearSelection={directory.clearSelection}
@@ -291,6 +316,38 @@ export function ClientsPage() {
           onDismiss={lifecycle.dismissFeedback}
         />
       )}
+
+      {clientForm.target && (
+        <ClientFormDialog
+          key={
+            clientForm.target.mode === 'edit'
+              ? clientForm.target.client.id
+              : 'new-client'
+          }
+          client={
+            clientForm.target.mode === 'edit'
+              ? clientForm.target.client
+              : undefined
+          }
+          open
+          isPending={clientForm.isSaving}
+          isOnline={clientForm.isOnline}
+          error={clientForm.error}
+          onOpenChange={(open) => {
+            if (!open) clientForm.closeForm()
+          }}
+          onSubmit={clientForm.submitForm}
+        />
+      )}
+
+      {clientForm.feedback && (
+        <OperationNotification
+          key={clientForm.feedback.id}
+          feedback={clientForm.feedback}
+          onDismiss={clientForm.dismissFeedback}
+        />
+      )}
+
     </PageContainer>
   )
 }
