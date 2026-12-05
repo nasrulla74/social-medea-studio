@@ -1,57 +1,55 @@
 {
-  "$schema": "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
+  $schema: 'https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json',
 
-  "appId": "com.socialmedea.studio",
-  "productName": "Social Medea Studio",
-  "executableName": "social-medea-studio",
+  appId: 'com.socialmedea.studio',
+  productName: 'Social Medea Studio',
+  executableName: 'social-medea-studio',
 
-  "asar": true,
+  asar: true,
 
-  "directories": {
-    "output": "release/${version}"
+  directories: {
+    output: 'release/${version}',
   },
 
-  "files": [
-    "dist",
-    "dist-electron"
-  ],
+  files: ['dist', 'dist-electron'],
 
-  "mac": {
-    "target": [
-      "dmg"
-    ],
-    "artifactName": "Social-Medea-Studio-${version}-macOS-${arch}.${ext}"
+  mac: {
+    target: ['dmg'],
+    artifactName: 'Social-Medea-Studio-${version}-macOS-${arch}.${ext}',
   },
 
-  "win": {
-    "target": [
+  win: {
+    target: [
       {
-        "target": "nsis",
-        "arch": [
-          "x64"
-        ]
-      }
+        target: 'nsis',
+        arch: ['x64'],
+      },
     ],
-    "artifactName": "Social-Medea-Studio-${version}-Windows-${arch}.${ext}"
+    artifactName: 'Social-Medea-Studio-${version}-Windows-${arch}.${ext}',
   },
 
-  "nsis": {
-    "oneClick": false,
-    "perMachine": false,
-    "allowToChangeInstallationDirectory": true,
-    "deleteAppDataOnUninstall": false
+  nsis: {
+    oneClick: false,
+    perMachine: false,
+    allowToChangeInstallationDirectory: true,
+    deleteAppDataOnUninstall: false,
+    createDesktopShortcut: true,
+    createStartMenuShortcut: true,
+    artifactName: 'Social-Medea-Studio-Setup-${version}-${arch}.${ext}',
   },
 
-  "linux": {
-    "category": "Office",
-    "target": [
+  portable: {
+    artifactName: 'Social-Medea-Studio-Portable-${version}-${arch}.${ext}',
+  },
+
+  linux: {
+    category: 'Office',
+    target: [
       {
-        "target": "AppImage",
-        "arch": [
-          "x64"
-        ]
-      }
+        target: 'AppImage',
+        arch: ['x64'],
+      },
     ],
-    "artifactName": "Social-Medea-Studio-${version}-Linux-${arch}.${ext}"
-  }
+    artifactName: 'Social-Medea-Studio-${version}-Linux-${arch}.${ext}',
+  },
 }

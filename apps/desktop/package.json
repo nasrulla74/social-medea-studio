@@ -37,7 +37,10 @@
     "test:column-pinning": "pnpm run prepare:shared && vitest run --config config/vitest.config.ts tests/features/clients/client-column-pinning.test.ts",
     "test:pagination": "pnpm run prepare:shared && vitest run --config config/vitest.config.ts tests/features/clients/client-pagination.test.ts tests/features/clients/client-pagination-component.test.tsx",
     "test:sidebar": "pnpm run prepare:shared && vitest run --config config/vitest.config.ts tests/hooks/use-sidebar-preference.test.tsx tests/components/layout/app-sidebar.test.tsx",
-    "test:client-theme": "pnpm run prepare:shared && vitest run --config config/vitest.config.ts tests/features/clients/client-theme-components.test.tsx"
+    "test:client-theme": "pnpm run prepare:shared && vitest run --config config/vitest.config.ts tests/features/clients/client-theme-components.test.tsx",
+    "build:win": "pnpm run typecheck && vite build && electron-builder --win nsis --x64 --publish never",
+    "build:linux": "pnpm run typecheck && vite build && electron-builder --linux AppImage --x64 --publish never",
+    "build:portable": "pnpm run typecheck && vite build && electron-builder --win portable --x64 --publish never"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",
