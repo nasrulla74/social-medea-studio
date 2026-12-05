@@ -25,14 +25,13 @@ export class AuthController {
   @HttpCode(200)
   async login(
     @Body() input: unknown,
-    @Req() request: {
-      socket: { remoteAddress?: string }
+    @Req() request: { ip?: string; socket: { remoteAddress?: string }
     }
   ) {
     return success(
       await this.auth.login(
         input,
-        request.socket.remoteAddress ?? 'unknown'
+        request.ip ?? request.socket.remoteAddress ?? 'unknown'
       )
     )
   }

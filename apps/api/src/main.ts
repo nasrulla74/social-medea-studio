@@ -36,6 +36,30 @@ async function bootstrap(): Promise<void> {
     })
   }
 
+  const trustedProxies = (
+    process.env.TRUSTED_PROXY_NETWORKS ?? ''
+  )
+    .split(',')
+    .map(value => value.trim())
+    .filter(Boolean)
+
+  if (
+    trustedProxies.some(value =>
+      ['*', 'true', '0.0.0.0/0', '::/0'].includes(value)
+    )
+  ) {
+    throw new Error('Unsafe trusted proxy configuration.')
+  }
+
+  app.getHttpAdapter().getInstance().set(
+    'trust proxy',
+    trustedProxies.length ? trustedProxies : false
+  )
+
+  app.getHttpAdapter().getInstance().disable(
+    'x-powered-by'
+  )
+
   app.setGlobalPrefix('api/v1')
   app.enableShutdownHooks()
 

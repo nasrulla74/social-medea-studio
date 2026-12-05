@@ -1,3 +1,4 @@
+import { WorkspacePermission } from '../common/context/workspace-permissions'
 import {
   Controller,
   Get,
@@ -23,6 +24,7 @@ export class ServicesController {
   ) {}
 
   @Get()
+  @WorkspacePermission('read')
   async list(@Query() query: unknown) {
     return success(
       await this.services.listServices(query)
@@ -30,6 +32,7 @@ export class ServicesController {
   }
 
   @Get(':id')
+  @WorkspacePermission('read')
   async get(@Param('id') id: string) {
     return success(
       await this.services.getService(id)
@@ -37,6 +40,7 @@ export class ServicesController {
   }
 
   @Post()
+  @WorkspacePermission('admin')
   async create(@Body() body: unknown) {
     return success(
       await this.services.saveService(body)
@@ -44,6 +48,7 @@ export class ServicesController {
   }
 
   @Patch(':id')
+  @WorkspacePermission('admin')
   async update(
     @Param('id') id: string,
     @Body() body: unknown
@@ -54,6 +59,7 @@ export class ServicesController {
   }
 
   @Patch(':id/archive')
+  @WorkspacePermission('admin')
   async archive(@Param('id') id: string) {
     return success(
       await this.services.archiveService(id, true)
@@ -61,6 +67,7 @@ export class ServicesController {
   }
 
   @Post(':id/restore')
+  @WorkspacePermission('admin')
   async restore(@Param('id') id: string) {
     return success(
       await this.services.archiveService(id, false)
@@ -77,6 +84,7 @@ export class ServicePackagesController {
   ) {}
 
   @Get()
+  @WorkspacePermission('read')
   async list(@Query() query: unknown) {
     return success(
       await this.services.listPackages(query)
@@ -84,6 +92,7 @@ export class ServicePackagesController {
   }
 
   @Get(':id')
+  @WorkspacePermission('read')
   async get(@Param('id') id: string) {
     return success(
       await this.services.getPackage(id)
@@ -91,6 +100,7 @@ export class ServicePackagesController {
   }
 
   @Post()
+  @WorkspacePermission('admin')
   async create(@Body() body: unknown) {
     return success(
       await this.services.savePackage(body)
@@ -98,6 +108,7 @@ export class ServicePackagesController {
   }
 
   @Patch(':id')
+  @WorkspacePermission('admin')
   async update(
     @Param('id') id: string,
     @Body() body: unknown
@@ -108,6 +119,7 @@ export class ServicePackagesController {
   }
 
   @Patch(':id/archive')
+  @WorkspacePermission('admin')
   async archive(@Param('id') id: string) {
     return success(
       await this.services.archivePackage(id, true)
@@ -115,6 +127,7 @@ export class ServicePackagesController {
   }
 
   @Post(':id/restore')
+  @WorkspacePermission('admin')
   async restore(@Param('id') id: string) {
     return success(
       await this.services.archivePackage(id, false)

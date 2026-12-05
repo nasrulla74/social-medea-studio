@@ -1,3 +1,5 @@
+import { ServerConnectionSettings } from './ServerConnectionSettings'
+
 import { useTheme } from '@/hooks/useTheme'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -170,6 +172,16 @@ function AuthenticatedGate({ children }: { children: ReactNode }) {
         >
           Retry
         </Button>
+
+        <div className="w-full max-w-[420px]">
+          <ServerConnectionSettings
+            onSaved={() => {
+              setError('')
+              setLoading(true)
+              setRevision(value => value + 1)
+            }}
+          />
+        </div>
 
         <Button variant="ghost" onClick={() => void logout()}>
           Clear session

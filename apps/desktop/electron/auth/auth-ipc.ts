@@ -1,4 +1,9 @@
 import {
+  getServerURL,
+  testServerConnection,
+} from '../config/server-config'
+
+import {
   ipcMain,
   type IpcMainInvokeEvent,
 } from 'electron'
@@ -10,6 +15,7 @@ import type {
 
 import {
   businessRequest,
+  configureServer,
   login,
   restore,
   logout,
@@ -65,4 +71,22 @@ export function registerAuthIPC(
       return businessRequest(input)
     }
   )
+
+  ipcMain.handle('server:get-url', event => {
+    authorize(event)
+
+    return getServerURL()
+  })
+
+  ipcMain.handle('server:test', (event, input: unknown) => {
+    authorize(event)
+
+    return testServerConnection(input)
+  })
+
+  ipcMain.handle('server:save', (event, input: unknown) => {
+    authorize(event)
+
+    return configureServer(input)
+  })
 }

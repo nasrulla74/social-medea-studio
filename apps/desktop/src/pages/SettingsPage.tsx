@@ -1,3 +1,6 @@
+import { ServerConnectionSettings } from '@/features/auth/components/ServerConnectionSettings'
+import { CLIENT_DATA_MODE } from '@/config/api'
+
 import { PageContainer } from '@/components/layout/PageContainer'
 import { PageHeader } from '@/components/layout/PageHeader'
 
@@ -116,6 +119,11 @@ export function SettingsPage({
           </div>
         </CardContent>
       </Card>
+      {CLIENT_DATA_MODE === 'api' && (
+        <div className="mt-4 max-w-[760px]">
+          <ServerConnectionSettings readOnly />
+        </div>
+      )}
     </PageContainer>
   )
 }

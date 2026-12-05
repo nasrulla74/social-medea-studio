@@ -1,3 +1,4 @@
+import { WorkspacePermission } from '../common/context/workspace-permissions'
 import {
   Controller,
   Get,
@@ -23,6 +24,7 @@ export class AssignmentsController {
   ) {}
 
   @Get()
+  @WorkspacePermission('read')
   async list(
     @Param('clientId') clientId: string,
     @Query() query: unknown
@@ -33,6 +35,7 @@ export class AssignmentsController {
   }
 
   @Get(':id')
+  @WorkspacePermission('read')
   async get(
     @Param('clientId') clientId: string,
     @Param('id') id: string
@@ -43,6 +46,7 @@ export class AssignmentsController {
   }
 
   @Post()
+  @WorkspacePermission('write')
   async create(
     @Param('clientId') clientId: string,
     @Body() body: unknown
@@ -53,6 +57,7 @@ export class AssignmentsController {
   }
 
   @Patch(':id')
+  @WorkspacePermission('write')
   async update(
     @Param('clientId') clientId: string,
     @Param('id') id: string,
@@ -64,6 +69,7 @@ export class AssignmentsController {
   }
 
   @Patch(':id/archive')
+  @WorkspacePermission('admin')
   async archive(
     @Param('clientId') clientId: string,
     @Param('id') id: string
@@ -74,6 +80,7 @@ export class AssignmentsController {
   }
 
   @Post(':id/restore')
+  @WorkspacePermission('admin')
   async restore(
     @Param('clientId') clientId: string,
     @Param('id') id: string

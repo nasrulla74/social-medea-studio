@@ -1,3 +1,6 @@
+import { ServerConnectionSettings } from './ServerConnectionSettings'
+import { Settings } from 'lucide-react'
+
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 
@@ -21,6 +24,7 @@ interface LoginPageProps {
 }
 
 export function LoginPage({ onLogin }: LoginPageProps) {
+  const [showServerSettings, setShowServerSettings] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -81,6 +85,18 @@ export function LoginPage({ onLogin }: LoginPageProps) {
             Sign in to your workspace
           </p>
         </div>
+
+        {showServerSettings && (
+          <div className="mb-4">
+            <ServerConnectionSettings
+              onSaved={() => {
+                setShowServerSettings(false)
+                setPassword('')
+                setError('')
+              }}
+            />
+          </div>
+        )}
 
         <form onSubmit={submit} className="space-y-4">
           <div className="space-y-1.5">
@@ -158,11 +174,27 @@ export function LoginPage({ onLogin }: LoginPageProps) {
             </div>
           )}
 
-          <Button type="submit" className="w-full" disabled={busy}>
+          <Button type="submit" className="w-full" disabled={busy || showServerSettings}>
             {busy && <LoaderCircle className="size-4 animate-spin" />}
             {busy ? 'Signing in...' : 'Sign in'}
           </Button>
         </form>
+
+        <div className="mt-4 flex justify-center">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={() => {
+              setPassword('')
+              setShowServerSettings(value => !value)
+            }}
+          >
+            <Settings size={14} />
+            Server settings
+          </Button>
+        </div>
 
         <div className="mt-6 flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground">
           <ShieldCheck size={13} />

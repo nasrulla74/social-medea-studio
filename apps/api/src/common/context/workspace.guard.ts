@@ -10,7 +10,11 @@ import {
 import { AuthService } from '../../auth/auth.service'
 import { DatabaseService } from '../../database/database.service'
 
-import { canAccessWorkspace } from './workspace-permissions'
+import {
+  canAccessWorkspace,
+  WORKSPACE_PERMISSION_KEY,
+  type WorkspacePermission,
+} from './workspace-permissions'
 import type { WorkspaceContext } from './workspace-context'
 
 @Injectable()
@@ -80,8 +84,10 @@ export class WorkspaceGuard implements CanActivate {
     if (
       !canAccessWorkspace(
         membership.role,
-        request.method,
-        request.path
+        Reflect.getMetadata(
+          WORKSPACE_PERMISSION_KEY,
+          context.getHandler()
+        ) as WorkspacePermission | undefined
       )
     ) {
       throw new ForbiddenException({

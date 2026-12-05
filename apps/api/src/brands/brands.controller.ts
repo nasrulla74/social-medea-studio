@@ -1,3 +1,4 @@
+import { WorkspacePermission } from '../common/context/workspace-permissions'
 import {
   Controller,
   Get,
@@ -23,6 +24,7 @@ export class BrandsController {
   ) {}
 
   @Get()
+  @WorkspacePermission('read')
   async list(
     @Param('clientId') clientId: string,
     @Query() query: unknown
@@ -31,6 +33,7 @@ export class BrandsController {
   }
 
   @Get(':id')
+  @WorkspacePermission('read')
   async get(
     @Param('clientId') clientId: string,
     @Param('id') id: string
@@ -39,6 +42,7 @@ export class BrandsController {
   }
 
   @Post()
+  @WorkspacePermission('write')
   async create(
     @Param('clientId') clientId: string,
     @Body() body: unknown
@@ -47,6 +51,7 @@ export class BrandsController {
   }
 
   @Patch(':id')
+  @WorkspacePermission('write')
   async update(
     @Param('clientId') clientId: string,
     @Param('id') id: string,
@@ -58,6 +63,7 @@ export class BrandsController {
   }
 
   @Patch(':id/archive')
+  @WorkspacePermission('admin')
   async archive(
     @Param('clientId') clientId: string,
     @Param('id') id: string
@@ -68,6 +74,7 @@ export class BrandsController {
   }
 
   @Post(':id/restore')
+  @WorkspacePermission('admin')
   async restore(
     @Param('clientId') clientId: string,
     @Param('id') id: string

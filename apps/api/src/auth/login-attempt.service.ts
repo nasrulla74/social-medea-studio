@@ -15,21 +15,27 @@ export class LoginAttemptService {
     private readonly database: DatabaseService
   ) {}
 
-  async consume(email: string, address: string): Promise<void> {
+  async consume(
+    email: string,
+    address: string
+  ): Promise<void> {
     const keys = [
-      {
-        key: hashToken(`email:${email}`),
-        limit: AUTH_CONFIG.maxLoginAttempts,
-      },
       {
         key: hashToken(`address:${address}`),
         limit: 30,
       },
-    ]
+      {
+        key: hashToken(
+          JSON.stringify(['login', email, address])
+        ),
+        limit: AUTH_CONFIG.maxLoginAttempts,
+      },
+    ].sort((a, b) => a.key.localeCompare(b.key))
 
     const allowed = await this.database.$transaction(
       async tx => {
         const now = new Date()
+        let permitted = true
 
         for (const item of keys) {
           await tx.authLoginAttempt.upsert({
@@ -53,7 +59,8 @@ export class LoginAttemptService {
             record.blockedUntil &&
             record.blockedUntil > now
           ) {
-            return false
+            permitted = false
+            continue
           }
 
           const expired =
@@ -84,11 +91,11 @@ export class LoginAttemptService {
           })
 
           if (blocked) {
-            return false
+            permitted = false
           }
         }
 
-        return true
+        return permitted
       }
     )
 

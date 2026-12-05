@@ -79,3 +79,17 @@ export interface DesktopBusinessBridge {
     input: DesktopBusinessRequest
   ): Promise<DesktopBusinessResponse>
 }
+
+export interface ServerConnectionResult {
+  connected: boolean
+  baseURL: string
+  latencyMs: number | null
+  version: string | null
+  message: string
+}
+
+export interface DesktopServerBridge {
+  getURL(): Promise<string>
+  testConnection(url: string): Promise<ServerConnectionResult>
+  saveURL(url: string): Promise<string>
+}

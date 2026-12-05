@@ -8,7 +8,9 @@
     "start": "node dist/main.js",
     "typecheck": "tsc --project tsconfig.json --noEmit",
     "clean": "rm -rf dist",
-    "auth:setup-admin": "node dist/scripts/setup-admin.js"
+    "auth:setup-admin": "node dist/scripts/setup-admin.js",
+    "auth:bootstrap-production": "node dist/scripts/bootstrap-production.js",
+    "auth:maintenance": "node dist/scripts/auth-maintenance.js"
   },
   "dependencies": {
     "@nestjs/common": "^11.2.12",

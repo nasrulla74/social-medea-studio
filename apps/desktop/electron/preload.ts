@@ -5,6 +5,7 @@ import {
 
 import type {
   DesktopAuthBridge,
+  DesktopServerBridge,
   DesktopBusinessBridge,
 } from '@social-medea/shared-types'
 
@@ -36,4 +37,21 @@ const business: DesktopBusinessBridge = {
 contextBridge.exposeInMainWorld(
   'desktopBusiness',
   Object.freeze(business)
+)
+
+
+const server: DesktopServerBridge = {
+  getURL: () =>
+    ipcRenderer.invoke('server:get-url'),
+
+  testConnection: url =>
+    ipcRenderer.invoke('server:test', url),
+
+  saveURL: url =>
+    ipcRenderer.invoke('server:save', url),
+}
+
+contextBridge.exposeInMainWorld(
+  'desktopServer',
+  Object.freeze(server)
 )

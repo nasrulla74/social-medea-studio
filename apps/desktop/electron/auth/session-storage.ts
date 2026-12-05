@@ -35,14 +35,15 @@ export async function clearStoredSession(): Promise<void> {
 }
 
 export async function storeRefreshToken(
-  token: string
+  token: string,
+  baseURL: string
 ): Promise<boolean> {
   if (!canPersistSession()) {
     await clearStoredSession()
     return false
   }
 
-  const encrypted = safeStorage.encryptString(token)
+  const encrypted = safeStorage.encryptString(JSON.stringify({ token, baseURL }))
   const temporary = `${storagePath()}.tmp`
 
   try {
@@ -57,7 +58,7 @@ export async function storeRefreshToken(
   }
 }
 
-export async function readRefreshToken():
+export async function readRefreshToken(baseURL: string):
   Promise<string | null> {
   if (!canPersistSession()) {
     return null
@@ -66,9 +67,18 @@ export async function readRefreshToken():
   try {
     const encrypted = await readFile(storagePath())
 
-    const token = safeStorage.decryptString(encrypted)
+    const stored = JSON.parse(
+      safeStorage.decryptString(encrypted)
+    )
 
-    if (!/^[A-Za-z0-9_-]{64}$/.test(token)) {
+    if (stored.baseURL !== baseURL) {
+      await clearStoredSession()
+      return null
+    }
+
+    const token = stored.token
+
+    if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{64}$/.test(token)) {
       await clearStoredSession()
       return null
     }

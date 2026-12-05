@@ -1,3 +1,4 @@
+import { WorkspacePermission } from '../common/context/workspace-permissions'
 import { ClientsOverviewService } from './clients-overview.service'
 import {
   Controller,
@@ -36,21 +37,25 @@ export class ClientsController {
   ) {}
 
   @Get()
+  @WorkspacePermission('read')
   async list(@Query() query: Record<string, unknown>) {
     return success(await this.directory.list(query))
   }
 
   @Get('statistics')
+  @WorkspacePermission('read')
   async statistics() {
     return success(await this.directory.statistics())
   }
 
   @Get(':id/overview')
+  @WorkspacePermission('read')
   async getOverview(@Param('id') id: string) {
     return success(await this.overview.get(id))
   }
 
   @Get(':id')
+  @WorkspacePermission('read')
   async getClient(@Param('id') id: string) {
     return success(
       mapClient(await this.clients.find(id))
@@ -58,6 +63,7 @@ export class ClientsController {
   }
 
   @Post()
+  @WorkspacePermission('write')
   async createClient(@Body() body: unknown) {
     return success(
       mapClient(await this.clients.create(body))
@@ -65,6 +71,7 @@ export class ClientsController {
   }
 
   @Patch(':id')
+  @WorkspacePermission('write')
   async updateClient(
     @Param('id') id: string,
     @Body() body: unknown
@@ -75,6 +82,7 @@ export class ClientsController {
   }
 
   @Patch(':id/status')
+  @WorkspacePermission('write')
   async updateStatus(
     @Param('id') id: string,
     @Body() body: unknown
@@ -85,6 +93,7 @@ export class ClientsController {
   }
 
   @Patch(':id/archive')
+  @WorkspacePermission('admin')
   async archive(
     @Param('id') id: string,
     @Body() body: unknown
@@ -95,6 +104,7 @@ export class ClientsController {
   }
 
   @Post(':id/restore')
+  @WorkspacePermission('admin')
   async restore(
     @Param('id') id: string,
     @Body() body: unknown

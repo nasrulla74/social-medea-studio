@@ -17,7 +17,22 @@ import {
   storeRefreshToken,
 } from './session-storage'
 
-const API_BASE_URL = 'http://127.0.0.1:3001/api/v1'
+import {
+  getServerURL,
+  saveServerURL,
+  normalizeServerURL,
+  testServerConnection,
+} from '../config/server-config'
+
+async function requireServerURL(): Promise<string> {
+  const baseURL = await getServerURL()
+
+  if (!baseURL) {
+    throw new Error('Configure the API server before signing in.')
+  }
+
+  return baseURL
+}
 
 class AuthRequestError extends Error {
   constructor(
@@ -69,7 +84,7 @@ async function request<T>(
 
   try {
     response = await fetch(
-      `${API_BASE_URL}/auth/${endpoint}`,
+      `${await requireServerURL()}/auth/${endpoint}`,
       {
         method,
         headers,
@@ -152,7 +167,8 @@ async function acceptTokens(
   if (persistent) {
     try {
       persistent = await storeRefreshToken(
-        tokens.refreshToken
+        tokens.refreshToken,
+        await requireServerURL()
       )
     } catch {
       persistent = false
@@ -262,7 +278,11 @@ export function restore():
 
     try {
       if (!refreshToken) {
-        refreshToken = await readRefreshToken()
+        const baseURL = await getServerURL()
+
+        if (!baseURL) return null
+
+        refreshToken = await readRefreshToken(baseURL)
         persistent = Boolean(refreshToken)
       }
 
@@ -393,7 +413,7 @@ export function businessRequest(
 
     async function send(token: string) {
       const response = await fetch(
-        API_BASE_URL + input.path,
+        (await requireServerURL()) + input.path,
         {
           method: input.method,
           headers: {
@@ -459,5 +479,29 @@ export function businessRequest(
 
       throw error
     }
+  })
+}
+
+
+export function configureServer(
+  input: unknown
+): Promise<string> {
+  return serialize(async () => {
+    if (user || accessToken || refreshToken) {
+      throw new Error(
+        'Sign out before changing the API server.'
+      )
+    }
+
+    const baseURL = normalizeServerURL(input)
+    const result = await testServerConnection(baseURL)
+
+    if (!result.connected) {
+      throw new Error(result.message)
+    }
+
+    await clearSession()
+
+    return saveServerURL(baseURL)
   })
 }

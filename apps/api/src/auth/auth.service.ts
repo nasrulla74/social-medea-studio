@@ -150,16 +150,42 @@ export class AuthService {
 
     const refreshToken = createRefreshToken()
 
-    const session = await this.database.authSession.create({
-      data: {
-        userId: user.id,
-        refreshTokenHash: hashToken(refreshToken),
-        deviceName: request.deviceName ?? null,
-        expiresAt: new Date(
-          Date.now() + AUTH_CONFIG.sessionDurationMs
-        ),
-      },
-    })
+    const session = await this.database.$transaction(
+      async tx => {
+        await tx.$queryRaw`
+          SELECT id FROM users
+          WHERE id = ${user.id}
+          FOR UPDATE
+        `
+
+        const current = await tx.user.findUnique({
+          where: { id: user.id },
+          select: {
+            passwordHash: true,
+            isActive: true,
+          },
+        })
+
+        if (
+          !current ||
+          !current.isActive ||
+          current.passwordHash !== user.passwordHash
+        ) {
+          unauthorized()
+        }
+
+        return tx.authSession.create({
+          data: {
+            userId: user.id,
+            refreshTokenHash: hashToken(refreshToken),
+            deviceName: request.deviceName ?? null,
+            expiresAt: new Date(
+              Date.now() + AUTH_CONFIG.sessionDurationMs
+            ),
+          },
+        })
+      }
+    )
 
     return {
       ...await this.issueTokens(

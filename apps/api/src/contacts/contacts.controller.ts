@@ -1,3 +1,4 @@
+import { WorkspacePermission } from '../common/context/workspace-permissions'
 import {
   Controller,
   Get,
@@ -24,6 +25,7 @@ export class ContactsController {
   ) {}
 
   @Get()
+  @WorkspacePermission('read')
   async list(
     @Param('clientId') clientId: string,
     @Query() query: unknown
@@ -36,6 +38,7 @@ export class ContactsController {
   }
 
   @Get(':contactId')
+  @WorkspacePermission('read')
   async get(
     @Param('clientId') clientId: string,
     @Param('contactId') contactId: string
@@ -46,6 +49,7 @@ export class ContactsController {
   }
 
   @Post()
+  @WorkspacePermission('write')
   async create(
     @Param('clientId') clientId: string,
     @Body() body: unknown
@@ -56,6 +60,7 @@ export class ContactsController {
   }
 
   @Patch(':contactId')
+  @WorkspacePermission('write')
   async update(
     @Param('clientId') clientId: string,
     @Param('contactId') contactId: string,
@@ -69,6 +74,7 @@ export class ContactsController {
   }
 
   @Patch(':contactId/primary')
+  @WorkspacePermission('write')
   async setPrimary(
     @Param('clientId') clientId: string,
     @Param('contactId') contactId: string
@@ -81,6 +87,7 @@ export class ContactsController {
   }
 
   @Patch(':contactId/status')
+  @WorkspacePermission('write')
   async setActive(
     @Param('clientId') clientId: string,
     @Param('contactId') contactId: string,
@@ -94,6 +101,7 @@ export class ContactsController {
   }
 
   @Patch(':contactId/archive')
+  @WorkspacePermission('admin')
   async archive(
     @Param('clientId') clientId: string,
     @Param('contactId') contactId: string
@@ -106,6 +114,7 @@ export class ContactsController {
   }
 
   @Post(':contactId/restore')
+  @WorkspacePermission('admin')
   async restore(
     @Param('clientId') clientId: string,
     @Param('contactId') contactId: string

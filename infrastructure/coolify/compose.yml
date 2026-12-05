@@ -38,6 +38,15 @@ services:
 
     working_dir: /app/packages/database
 
+    healthcheck:
+      disable: true
+
+    security_opt:
+      - no-new-privileges:true
+
+    cap_drop:
+      - ALL
+
     command:
       - pnpm
       - exec
@@ -60,9 +69,16 @@ services:
       DATABASE_URL: ${DATABASE_URL:?Database URL required}
       ENABLE_DEVELOPMENT_API: "false"
       AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?Authentication secret required}
+      TRUSTED_PROXY_NETWORKS: ${TRUSTED_PROXY_NETWORKS:-}
 
     expose:
       - "3001"
+
+    security_opt:
+      - no-new-privileges:true
+
+    cap_drop:
+      - ALL
 
     depends_on:
       postgres:
