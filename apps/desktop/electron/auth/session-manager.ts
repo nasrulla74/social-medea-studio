@@ -48,6 +48,8 @@ let refreshToken: string | null = null
 let accessExpiresAt = 0
 let persistent = false
 let user: AuthUser | null = null
+let selectedWorkspaceId: string | null = null
+let sessionRevision = 0
 
 let pending: Promise<unknown> = Promise.resolve()
 
@@ -132,6 +134,8 @@ async function request<T>(
 }
 
 function resetMemory(): void {
+  selectedWorkspaceId = null
+  sessionRevision += 1
   accessToken = null
   refreshToken = null
   accessExpiresAt = 0
@@ -175,6 +179,85 @@ async function acceptTokens(
       await clearStoredSession()
     }
   }
+}
+
+function validateUserProfile(input: unknown): AuthUser {
+  if (!input || typeof input !== 'object') {
+    throw new Error('Invalid user profile.')
+  }
+
+  const profile = input as AuthUser
+
+  if (
+    typeof profile.id !== 'string' ||
+    typeof profile.name !== 'string' ||
+    typeof profile.email !== 'string' ||
+    !Array.isArray(profile.workspaces)
+  ) {
+    throw new Error('Invalid user profile.')
+  }
+
+  const roles = ['owner', 'admin', 'manager', 'member', 'viewer']
+
+  const workspaces = profile.workspaces.map(item => {
+    if (
+      !item ||
+      typeof item.id !== 'string' ||
+      typeof item.name !== 'string' ||
+      typeof item.slug !== 'string' ||
+      typeof item.currencyCode !== 'string' ||
+      typeof item.timezone !== 'string' ||
+      typeof item.languageCode !== 'string' ||
+      !roles.includes(item.role)
+    ) {
+      throw new Error('Invalid workspace profile.')
+    }
+
+    return {
+      id: item.id,
+      name: item.name,
+      slug: item.slug,
+      currencyCode: item.currencyCode,
+      timezone: item.timezone,
+      languageCode: item.languageCode,
+      role: item.role,
+    }
+  })
+
+  return {
+    id: profile.id,
+    name: profile.name,
+    email: profile.email,
+    avatarUrl: typeof profile.avatarUrl === 'string'
+      ? profile.avatarUrl
+      : null,
+    workspaces,
+  }
+}
+
+function initializeWorkspace(): void {
+  selectedWorkspaceId =
+    user?.workspaces.length === 1
+      ? user.workspaces[0].id
+      : null
+
+  sessionRevision += 1
+}
+
+export function selectWorkspace(id: unknown): Promise<void> {
+  return serialize(async () => {
+    if (
+      typeof id !== 'string' ||
+      !user ||
+      !refreshToken ||
+      !user.workspaces.some(item => item.id === id)
+    ) {
+      throw new Error('Workspace access denied.')
+    }
+
+    selectedWorkspaceId = id
+    sessionRevision += 1
+  })
 }
 
 function sessionSnapshot(): DesktopSession {
@@ -258,7 +341,8 @@ export function login(
 
       await acceptTokens(result)
 
-      user = result.user
+      user = validateUserProfile(result.user)
+      initializeWorkspace()
 
       return sessionSnapshot()
     } catch (error) {
@@ -292,12 +376,13 @@ export function restore():
 
       const token = await refreshAccessToken()
 
-      user = await request<AuthUser>(
+      user = validateUserProfile(await request<AuthUser>(
         'me',
         'GET',
         undefined,
         token
-      )
+      ))
+      initializeWorkspace()
 
       return sessionSnapshot()
     } catch (error) {
@@ -365,10 +450,44 @@ function validateBusinessRequest(
 
   const pathname = input.path.split('?')[0]
 
-  if (
-    !/^\/(clients|services|service-packages)(\/[a-zA-Z0-9_-]+)*$/
-      .test(pathname)
-  ) {
+  const id = '[a-zA-Z0-9_-]{1,128}'
+  const client = `/clients/${id}`
+  const catalogue = '/(?:services|service-packages)'
+  const nested = `${client}/(?:contacts|brands|social-accounts|services|subscriptions)`
+
+  const routes: Record<string, string[]> = {
+    GET: [
+      '/clients',
+      '/clients/statistics',
+      client,
+      `${client}/overview`,
+      catalogue,
+      `${catalogue}/${id}`,
+      nested,
+      `${nested}/${id}`,
+    ],
+    POST: [
+      '/clients',
+      `${client}/restore`,
+      catalogue,
+      `${catalogue}/${id}/restore`,
+      nested,
+      `${nested}/${id}/restore`,
+    ],
+    PATCH: [
+      client,
+      `${client}/(?:status|archive)`,
+      `${catalogue}/${id}`,
+      `${catalogue}/${id}/archive`,
+      `${nested}/${id}`,
+      `${nested}/${id}/archive`,
+      `${client}/contacts/${id}/(?:primary|status)`,
+    ],
+  }
+
+  if (!routes[input.method].some(
+    route => new RegExp(`^${route}$`).test(pathname)
+  )) {
     throw new Error('Business endpoint is not permitted.')
   }
 
@@ -388,8 +507,20 @@ function validateBusinessRequest(
 export function businessRequest(
   input: DesktopBusinessRequest
 ): Promise<DesktopBusinessResponse> {
+  const revision = sessionRevision
+
   return serialize(async () => {
     validateBusinessRequest(input)
+
+    if (revision !== sessionRevision) {
+      return {
+        status: 409,
+        body: {
+          code: 'CONFLICT',
+          message: 'The workspace session has changed.',
+        },
+      }
+    }
 
     if (!user || !refreshToken) {
       return {
@@ -401,7 +532,10 @@ export function businessRequest(
       }
     }
 
-    if (!user.workspaces.some(item => item.id === input.workspaceId)) {
+    if (
+      selectedWorkspaceId !== input.workspaceId ||
+      !user.workspaces.some(item => item.id === input.workspaceId)
+    ) {
       return {
         status: 403,
         body: {

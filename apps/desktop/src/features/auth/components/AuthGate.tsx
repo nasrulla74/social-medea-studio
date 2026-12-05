@@ -1,11 +1,15 @@
 import { ServerConnectionSettings } from './ServerConnectionSettings'
 
 import { useTheme } from '@/hooks/useTheme'
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import { LoaderCircle } from 'lucide-react'
-import { useQueryClient } from '@tanstack/react-query'
+import {
+  QueryClientProvider,
+  useQueryClient,
+} from '@tanstack/react-query'
+import { createQueryClient } from '@/lib/query/query-client'
 
 import { Button } from '@/components/ui/button'
 import { CLIENT_DATA_MODE } from '@/config/api'
@@ -33,6 +37,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
 function AuthenticatedGate({ children }: { children: ReactNode }) {
   useTheme()
   const queryClient = useQueryClient()
+  const [workspaceQueryClient, setWorkspaceQueryClient] =
+    useState(createQueryClient)
 
   const [session, setSession] = useState<DesktopSession | null>(null)
   const [workspace, setWorkspace] = useState<AuthWorkspace | null>(null)
@@ -79,6 +85,8 @@ function AuthenticatedGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     function expireSession() {
+      workspaceQueryClient.clear()
+      setWorkspaceQueryClient(createQueryClient())
       setActiveWorkspaceId(null)
       queryClient.clear()
       setWorkspace(null)
@@ -91,7 +99,7 @@ function AuthenticatedGate({ children }: { children: ReactNode }) {
     return () => {
       window.removeEventListener('auth:expired', expireSession)
     }
-  }, [queryClient])
+  }, [queryClient, workspaceQueryClient])
 
   async function login(request: DesktopLoginRequest) {
     if (!window.desktopAuth) {
@@ -101,6 +109,7 @@ function AuthenticatedGate({ children }: { children: ReactNode }) {
     const result = await window.desktopAuth.login(request)
 
     queryClient.clear()
+    setWorkspaceQueryClient(createQueryClient())
     setNotice('')
     setSession(result)
 
@@ -116,21 +125,42 @@ function AuthenticatedGate({ children }: { children: ReactNode }) {
 
     if (!selected) return
 
-    await queryClient.cancelQueries()
+    setActiveWorkspaceId(null)
+    setLoading(true)
+
+    await workspaceQueryClient.cancelQueries()
+    workspaceQueryClient.clear()
     queryClient.clear()
 
-    setActiveWorkspaceId(selected.id)
-    setWorkspace(selected)
+    try {
+      if (!window.desktopAuth) {
+        throw new Error('Authentication bridge unavailable.')
+      }
+
+      await window.desktopAuth.selectWorkspace(selected.id)
+
+      setWorkspaceQueryClient(createQueryClient())
+      setActiveWorkspaceId(selected.id)
+      setWorkspace(selected)
+    } catch {
+      setWorkspace(null)
+      setError('Unable to switch workspace. Please sign in again.')
+    } finally {
+      setLoading(false)
+    }
   }
 
   async function logout() {
+    setActiveWorkspaceId(null)
     setLoading(true)
+    workspaceQueryClient.clear()
 
     try {
       await queryClient.cancelQueries()
 
       const result = await window.desktopAuth?.logout()
 
+      setError('')
       setNotice(
         result?.serverRevoked
           ? ''
@@ -224,9 +254,11 @@ function AuthenticatedGate({ children }: { children: ReactNode }) {
         logout,
       }}
     >
-      <div key={workspace.id}>
-        {children}
-      </div>
+      <QueryClientProvider client={workspaceQueryClient}>
+        <Fragment key={workspace.id}>
+          {children}
+        </Fragment>
+      </QueryClientProvider>
     </AuthContext.Provider>
   )
 }

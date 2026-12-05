@@ -68,6 +68,20 @@ process.env.VITE_PUBLIC = VITE_DEV_SERVER_URL
 
 let win: BrowserWindow | null;
 
+const hasInstanceLock = app.requestSingleInstanceLock();
+
+if (!hasInstanceLock) {
+  app.quit();
+}
+
+app.on('second-instance', () => {
+  if (win && !win.isDestroyed()) {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  }
+});
+
 function createWindow() {
   win = new BrowserWindow({
     title: 'Social Medea Studio',
@@ -166,6 +180,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('activate', () => {
+  if (!hasInstanceLock) return;
   // On OS X it's common to re-create a window in the app when the
   // dock icon is clicked and there are no other windows open.
   if (BrowserWindow.getAllWindows().length === 0) {
@@ -174,6 +189,7 @@ app.on('activate', () => {
 });
 
 app.whenReady().then(() => {
+  if (!hasInstanceLock) return;
   registerAuthIPC(event => {
     if (
       !win ||

@@ -10,6 +10,9 @@ import type {
 } from '@social-medea/shared-types'
 
 const auth: DesktopAuthBridge = {
+  selectWorkspace: id =>
+    ipcRenderer.invoke('auth:select-workspace', id),
+
   login: request =>
     ipcRenderer.invoke('auth:login', request),
 

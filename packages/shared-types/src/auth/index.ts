@@ -56,6 +56,7 @@ export interface DesktopLogoutResult {
 }
 
 export interface DesktopAuthBridge {
+  selectWorkspace(id: string): Promise<void>
   login(request: DesktopLoginRequest): Promise<DesktopSession>
   restore(): Promise<DesktopSession | null>
   logout(): Promise<DesktopLogoutResult>

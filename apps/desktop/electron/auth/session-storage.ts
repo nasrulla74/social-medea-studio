@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { app, safeStorage } from 'electron'
 import {
   readFile,
@@ -21,7 +22,12 @@ export function canPersistSession(): boolean {
 
   if (
     process.platform === 'linux' &&
-    safeStorage.getSelectedStorageBackend() === 'basic_text'
+    ![
+      'gnome_libsecret',
+      'kwallet',
+      'kwallet5',
+      'kwallet6',
+    ].includes(safeStorage.getSelectedStorageBackend())
   ) {
     return false
   }
@@ -44,11 +50,11 @@ export async function storeRefreshToken(
   }
 
   const encrypted = safeStorage.encryptString(JSON.stringify({ token, baseURL }))
-  const temporary = `${storagePath()}.tmp`
+  const temporary = `${storagePath()}.${randomUUID()}.tmp`
 
   try {
     await writeFile(temporary, encrypted, {
-      mode: 0o600,
+      mode: 0o600, flag: 'wx',
     })
 
     await rename(temporary, storagePath())
@@ -91,7 +97,8 @@ export async function readRefreshToken(baseURL: string):
       return null
     }
 
-    await clearStoredSession()
-    return null
+    throw new Error(
+      'Unable to unlock the saved session. Unlock your keyring or clear the session.'
+    )
   }
 }

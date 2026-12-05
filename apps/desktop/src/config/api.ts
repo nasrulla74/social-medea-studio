@@ -5,7 +5,9 @@ export const API_BASE_URL =
 export const CLIENT_DATA_MODE =
   import.meta.env.MODE === 'test'
     ? 'mock'
-    : import.meta.env.VITE_CLIENT_DATA_MODE || 'mock'
+    : import.meta.env.PROD
+      ? 'api'
+      : import.meta.env.VITE_CLIENT_DATA_MODE || 'api'
 
 if (!['api', 'mock'].includes(CLIENT_DATA_MODE)) {
   throw new Error('Invalid client data mode.')

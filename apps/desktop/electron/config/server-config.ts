@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { app } from 'electron'
 import {
   readFile,
@@ -91,13 +92,13 @@ export async function saveServerURL(
   input: unknown
 ): Promise<string> {
   const baseURL = normalizeServerURL(input)
-  const temporary = `${configPath()}.tmp`
+  const temporary = `${configPath()}.${randomUUID()}.tmp`
 
   try {
     await writeFile(
       temporary,
       JSON.stringify({ baseURL }, null, 2),
-      { mode: 0o600 }
+      { mode: 0o600, flag: 'wx' }
     )
 
     await rename(temporary, configPath())

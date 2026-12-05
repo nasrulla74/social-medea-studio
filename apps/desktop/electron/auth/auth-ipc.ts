@@ -16,6 +16,7 @@ import type {
 import {
   businessRequest,
   configureServer,
+  selectWorkspace,
   login,
   restore,
   logout,
@@ -43,6 +44,14 @@ export function registerAuthIPC(
     (event, input: DesktopLoginRequest) => {
       authorize(event)
       return login(input)
+    }
+  )
+
+  ipcMain.handle(
+    'auth:select-workspace',
+    (event, id: unknown) => {
+      authorize(event)
+      return selectWorkspace(id)
     }
   )
 

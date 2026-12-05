@@ -1,4 +1,8 @@
-import { getActiveWorkspaceId } from '@/features/auth/context/active-workspace'
+import {
+  getActiveWorkspaceId,
+  getWorkspaceRevision,
+  isCurrentWorkspace,
+} from '@/features/auth/context/active-workspace'
 
 import {
   HttpClientError,
@@ -157,12 +161,22 @@ export class ApiClientService implements ClientService {
         )
       }
 
+      const workspaceId = getActiveWorkspaceId()
+      const revision = getWorkspaceRevision()
+
       const response = await window.desktopBusiness.request({
         method,
         path,
-        workspaceId: getActiveWorkspaceId(),
+        workspaceId,
         ...(method !== 'GET' ? { body: body ?? {} } : {}),
       })
+
+      if (!isCurrentWorkspace(workspaceId, revision)) {
+        throw new ClientServiceError(
+          'SERVICE_UNAVAILABLE',
+          'The workspace session has changed.'
+        )
+      }
 
       if (response.status === 401) {
         window.dispatchEvent(new Event('auth:expired'))
