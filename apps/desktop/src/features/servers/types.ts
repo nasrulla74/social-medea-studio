@@ -44,10 +44,30 @@ export interface ServerProbe {
 }
 
 export interface DesktopManagedServersBridge {
+  docker: (workspaceId: string, request: DockerRequest) => Promise<DockerResult>
   list: (workspaceId: string) => Promise<ManagedServer[]>
   chooseKey: (workspaceId: string) => Promise<{ token: string; name: string } | null>
   probe: (workspaceId: string, draft: ServerDraft) => Promise<ServerProbe>
   save: (workspaceId: string, draft: ServerDraft) => Promise<ManagedServer>
   metrics: (workspaceId: string, id: string) => Promise<ServerProbe>
   remove: (workspaceId: string, id: string) => Promise<void>
+}
+
+export type DockerDirectory = 'containers' | 'images' | 'volumes' | 'networks'
+export type DockerAction = 'start' | 'stop' | 'restart'
+export type DockerRequest = { serverId: string } & (
+  | { op: DockerDirectory }
+  | { op: 'inspect' | DockerAction; id: string }
+  | { op: 'logs'; id: string; lines: number }
+)
+
+export type DockerRow = Record<string, string>
+export type DockerResult = {
+  rows?: DockerRow[]
+  client?: string
+  engine?: string
+  warning?: string
+  details?: DockerRow
+  logs?: string
+  canceled?: boolean
 }

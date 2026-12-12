@@ -6,6 +6,7 @@ import path from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import type { ManagedServer, ServerDraft, ServerMetrics, ServerProbe } from '../../src/features/servers/types'
 import { getServerManagementScope } from '../auth/session-manager'
+import { dockerRequest, runDocker } from './docker'
 import { METRICS_SCRIPT } from './server-metrics'
 import { withServerStorage, type StoredServer } from './server-storage'
 import { validateFingerprint, validateServer, validateServerId } from './server-validation'
@@ -73,11 +74,55 @@ function selectCredentials(input: ServerDraft, stored?: StoredServer, scope?: Sc
   throw new Error('Select an SSH private key.')
 }
 
-function probeSSH(
+type SSHClient = InstanceType<typeof Client>
+type SSHResult<T> = {trusted:false; fingerprint:string} | {trusted:true; fingerprint:string; value:T}
+
+async function probeSSH(
   config: ReturnType<typeof validateServer>,
   secret: Secret,
   expected: string,
 ): Promise<ServerProbe> {
+  const result = await withSSH(config,secret,expected,(client,clientClosed) =>
+    new Promise<ServerMetrics>((resolve,reject) => {
+      client.exec('python3 -', (err, stream) => {
+        if (err) { reject(new Error('Could not launch the read-only Python probe.')); return }
+        let output = ''
+        let errorOutput = ''
+        let total = 0
+        stream.on('data', (part: Buffer) => {
+          total += part.length
+          if (total > MAX_OUTPUT) { reject(new Error('Monitoring response exceeded its size limit.')); return }
+          output += part.toString('utf8')
+        })
+        stream.stderr.on('data', (part: Buffer) => {
+          if (errorOutput.length < 2048) errorOutput += part.toString('utf8')
+        })
+        stream.on('error', () => reject(new Error('SSH metrics stream failed.')))
+        stream.on('close', (code: number) => {
+          if (clientClosed()) return
+          if (code !== 0) {
+            reject(new Error('Read-only monitoring requires Python 3 on the Linux server. ' + errorOutput.slice(0,160)))
+            return
+          }
+          try {
+            const metrics = validateMetrics(JSON.parse(output))
+            resolve(metrics)
+          } catch { reject(new Error('Server returned an invalid monitoring response.')) }
+        })
+        stream.end(METRICS_SCRIPT)
+      })
+    })
+  )
+  if (!result.trusted) return result
+  return {trusted:true,fingerprint:result.fingerprint,metrics:result.value}
+}
+
+function withSSH<T>(
+  config: ReturnType<typeof validateServer>,
+  secret: Secret,
+  expected: string,
+  operation: (client: SSHClient, closed: () => boolean) => Promise<T>,
+): Promise<SSHResult<T>> {
   return new Promise((resolve,reject) => {
     const client = new Client()
     activeConnections.add(client)
@@ -85,7 +130,7 @@ function probeSSH(
     let observed = ''
     const timeout = setTimeout(() => finish(new Error('SSH connection timed out.')), 30000)
 
-    function finish(error?: Error, result?: ServerProbe) {
+    function finish(error?: Error, result?: SSHResult<T>) {
       if (finished) return
       finished = true
       clearTimeout(timeout)
@@ -96,44 +141,22 @@ function probeSSH(
       else resolve(result ?? {trusted:false,fingerprint:observed})
     }
 
-    client.on('error', error => {
+    client.on('error', () => {
       if (observed && (!expected || observed !== expected)) {
         finish(undefined,{trusted:false,fingerprint:observed})
-      } else finish(new Error(`SSH connection failed: ${error.message}`))
+      } else finish(new Error('SSH connection failed. Check credentials and network access.'))
     })
     client.on('close', () => {
       if (observed && (!expected || observed !== expected)) {
         finish(undefined,{trusted:false,fingerprint:observed})
-      } else if (!finished) finish(new Error('SSH connection closed before monitoring completed.'))
+      } else if (!finished) finish(new Error('SSH connection closed before the operation completed.'))
     })
     client.on('ready', () => {
-      client.exec('python3 -', (err, stream) => {
-        if (err) { finish(new Error('Could not launch the read-only Python probe.')); return }
-        let output = ''
-        let errorOutput = ''
-        let total = 0
-        stream.on('data', (part: Buffer) => {
-          total += part.length
-          if (total > MAX_OUTPUT) { finish(new Error('Monitoring response exceeded its size limit.')); return }
-          output += part.toString('utf8')
-        })
-        stream.stderr.on('data', (part: Buffer) => {
-          if (errorOutput.length < 2048) errorOutput += part.toString('utf8')
-        })
-        stream.on('error', () => finish(new Error('SSH metrics stream failed.')))
-        stream.on('close', (code: number) => {
-          if (finished) return
-          if (code !== 0) {
-            finish(new Error('Read-only monitoring requires Python 3 on the Linux server. ' + errorOutput.slice(0,160)))
-            return
-          }
-          try {
-            const metrics = validateMetrics(JSON.parse(output))
-            finish(undefined,{trusted:true,fingerprint:observed,metrics})
-          } catch { finish(new Error('Server returned an invalid monitoring response.')) }
-        })
-        stream.end(METRICS_SCRIPT)
-      })
+      if (finished || !expected || observed !== expected) return finish(new Error('SSH identity not verified.'))
+      void operation(client, () => finished).then(
+        value => finish(undefined,{trusted:true,fingerprint:observed,value}),
+        error => finish(error instanceof Error ? error : new Error('SSH operation failed.')),
+      )
     })
     try {
       client.connect({
@@ -150,7 +173,7 @@ function probeSSH(
         readyTimeout:15000,
         keepaliveInterval:5000,
       })
-    } catch (error) { finish(error instanceof Error ? error : new Error('SSH connection error.')) }
+    } catch { finish(new Error('SSH connection error.')) }
   })
 }
 
@@ -246,6 +269,42 @@ export function registerManagedServerIPC(isTrustedSender: TrustedSender): void {
     if (input.keyToken) keySelections.delete(input.keyToken)
     await verifyScope(workspaceId,scope)
     return result
+  })
+
+  register('docker', async (workspaceId, raw) => {
+    if (typeof workspaceId !== 'string' || !workspaceId || workspaceId.length > 256) throw new Error('Invalid workspace.')
+    const request = dockerRequest(raw)
+    const scope = await getScope(workspaceId)
+    const stored = await readOwned(scope,request.serverId)
+    const config = validateServer(stored)
+    const fingerprint = validateFingerprint(stored.fingerprint)
+    const {op} = request
+    const authorize = async () => {
+      await verifyScope(workspaceId,scope)
+      const current = await readOwned(scope,request.serverId)
+      if (current.updatedAt !== stored.updatedAt || current.fingerprint !== fingerprint) {
+        throw new Error('Server configuration changed. Refresh and retry.')
+      }
+    }
+    if (op === 'start' || op === 'stop' || op === 'restart') {
+      const verb = op[0].toUpperCase() + op.slice(1)
+      const choice = await dialog.showMessageBox({
+        type:'warning', title:'Confirm Docker operation', message:verb + ' remote container?',
+        detail:config.username + '@' + config.host + ':' + config.port + '\nContainer ' + request.id +
+          '\nThis changes remote state and may affect availability.',
+        buttons:['Cancel',verb], defaultId:0, cancelId:0, noLink:true,
+      })
+      if (choice.response !== 1) return {canceled:true}
+      await authorize()
+    }
+    const result = await withSSH(config,stored.secret,fingerprint,(client,closed) =>
+      runDocker(client,request,async () => {
+        await authorize()
+        if (closed()) throw new Error('SSH connection expired.')
+      }))
+    if (!result.trusted) throw new Error('Server fingerprint changed. Connection blocked.')
+    await verifyScope(workspaceId,scope)
+    return result.value
   })
 
   register('metrics', async (workspaceId,id) => {

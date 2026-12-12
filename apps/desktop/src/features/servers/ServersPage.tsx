@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import {
   Plus, RefreshCw, Pencil, Trash2, Activity, X, KeyRound,
-  ShieldCheck, ShieldAlert, ServerCog, Wifi,
+  ShieldCheck, ShieldAlert, ServerCog, Wifi, Container,
 } from 'lucide-react'
+import { DockerPanel } from './DockerPanel'
+import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/common/IconButton'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { PageHeader } from '@/components/layout/PageHeader'
@@ -41,6 +43,7 @@ function WorkspaceServers({workspaceId}:{workspaceId:string}) {
   const [observed,setObserved] = useState('')
   const [probed,setProbed] = useState(false)
   const [selectedId,setSelectedId] = useState<string|null>(null)
+  const [docker,setDocker] = useState(false)
   const [metrics,setMetrics] = useState<ServerMetrics|null>(null)
 
   async function bridge() {
@@ -129,6 +132,7 @@ function WorkspaceServers({workspaceId}:{workspaceId:string}) {
       const b=await bridge()
       const result=await b.metrics(workspaceId,id)
       if(!result.trusted||!result.metrics)throw new Error('Could not verify the saved server.')
+      setDocker(false)
       setSelectedId(id)
       setMetrics(result.metrics)
       setDraft(null)
@@ -148,9 +152,10 @@ function WorkspaceServers({workspaceId}:{workspaceId:string}) {
     })
   }
 
+  const selected = servers.find(s=>s.id===selectedId)
   const rows=servers.filter(s=>`${s.name} ${s.host} ${s.username}`.toLowerCase().includes(search.toLowerCase()))
   return <PageContainer className="gap-3 text-[12px]">
-    <PageHeader title="Servers" description="SSH connections and read-only monitoring of your Linux servers."/>
+    <PageHeader title="Servers" description="SSH connections, resource monitoring and Docker management."/>
     <div className="flex min-w-0 items-center gap-2 border-b border-border pb-2">
       <span className="text-muted-foreground">{servers.length} saved server{servers.length===1?'':'s'} · Device-only encrypted storage</span>
       <div className="flex-1"/>
@@ -164,13 +169,14 @@ function WorkspaceServers({workspaceId}:{workspaceId:string}) {
       <section className="min-w-[420px] flex-1 overflow-x-auto rounded-[6px] border border-border bg-background" aria-label="Managed servers">
         <table className="w-full text-left text-[12px]">
           <thead className="bg-muted"><tr>{['Name','Host','SSH','Identity','Actions'].map(v=><th key={v} className="p-2 font-medium">{v}</th>)}</tr></thead>
-          <tbody>{rows.map(item=><tr key={item.id} className="border-t border-border">
+          <tbody>{rows.map(item=><tr key={item.id} className="border-t border-border data-[selected=true]:bg-muted/60" data-selected={item.id===selectedId}>
             <td className="p-2 font-medium">{item.name}</td>
             <td className="p-2">{item.host}:{item.port}</td>
             <td className="p-2">{item.username} · {item.authType==='key'?'Key':'Password'}</td>
             <td className="p-2"><span className="inline-flex items-center gap-1" title={item.fingerprint}><ShieldCheck size={13}/> Pinned</span></td>
             <td className="flex gap-0 p-1">
               <IconButton icon={Activity} label="Monitor server" disabled={busy} onClick={()=>loadMetrics(item.id)}/>
+              <IconButton icon={Container} label="Manage Docker" disabled={busy} onClick={()=>{setDraft(null);setSelectedId(item.id);setDocker(true);setMetrics(null);setMessage('');setError('')}}/>
               <IconButton icon={Pencil} label="Edit server" disabled={busy} onClick={()=>edit(item)}/>
               <IconButton icon={Trash2} label="Remove server" disabled={busy} onClick={()=>remove(item)}/>
             </td>
@@ -200,14 +206,22 @@ function WorkspaceServers({workspaceId}:{workspaceId:string}) {
         </fieldset>
         <p className="mt-3 text-[11px] text-muted-foreground">First test discovers the host key without authenticating. Verify and trust the key, then test again before saving. Requires Python 3 on Linux servers.</p>
       </form>}
-      {!draft && metrics && <div className="w-[340px] shrink-0 rounded-[6px] border border-border bg-background p-3">
-        <div className="mb-2 flex items-center gap-2 font-semibold"><Activity size={15}/> Resource monitoring<div className="flex-1"/><IconButton icon={X} label="Close metrics" onClick={()=>{setMetrics(null);setSelectedId(null)}}/></div>
+    </div>
+    {!draft && selected && <section className="min-w-0 rounded-md border border-border bg-background p-3">
+      <div className="mb-3 flex items-center gap-2 border-b pb-2">
+        <span className="truncate font-semibold">{selected.name} · {selected.host}</span>
+        <Button size="sm" variant={!docker?'secondary':'ghost'} aria-pressed={!docker} disabled={busy} onClick={()=>loadMetrics(selected.id)}><Activity/>Overview</Button>
+        <Button size="sm" variant={docker?'secondary':'ghost'} aria-pressed={docker} disabled={busy} onClick={()=>{setDocker(true);setMessage('')}}><Container/>Docker</Button>
+        <div className="flex-1"/>
+        <IconButton icon={X} label="Close server details" disabled={busy} onClick={()=>{setMetrics(null);setSelectedId(null);setMessage('')}}/>
+      </div>
+      {docker ? <DockerPanel key={selected.id+selected.updatedAt} workspaceId={workspaceId} server={selected}/> : metrics && <div>
         <div className="text-muted-foreground">{metrics.hostname} · {metrics.os}</div>
         <div className="mt-3 grid grid-cols-2 gap-2">
           {([['CPU',`${metrics.cpuPercent}% (${metrics.cores} cores)`],['RAM',`${humanBytes(metrics.memoryUsed)} / ${humanBytes(metrics.memoryTotal)}`],['Disk',`${humanBytes(metrics.diskUsed)} / ${humanBytes(metrics.diskTotal)}`],['Uptime',`${Math.floor(metrics.uptimeSeconds/86400)} ${Math.floor(metrics.uptimeSeconds/86400)===1?"day":"days"}`]] as const).map(([label,value])=><div key={label} className="rounded border border-border p-2"><div className="text-muted-foreground">{label}</div><div className="mt-1 font-medium">{value}</div></div>)}
         </div>
         <p className="mt-3 text-[11px] text-muted-foreground">Read-only Linux resource metrics. No deployment or remote write commands.</p>
       </div>}
-    </div>
+    </section>}
   </PageContainer>
 }

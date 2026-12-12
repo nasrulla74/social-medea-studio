@@ -63,6 +63,7 @@ contextBridge.exposeInMainWorld(
 import type { DesktopManagedServersBridge } from '../src/features/servers/types'
 
 const managedServers: DesktopManagedServersBridge = {
+  docker: (workspaceId, request) => ipcRenderer.invoke('managed-servers:docker', workspaceId, request),
   list: workspaceId => ipcRenderer.invoke('managed-servers:list', workspaceId),
   chooseKey: workspaceId => ipcRenderer.invoke('managed-servers:choose-key', workspaceId),
   probe: (workspaceId, draft) => ipcRenderer.invoke('managed-servers:probe', workspaceId, draft),
