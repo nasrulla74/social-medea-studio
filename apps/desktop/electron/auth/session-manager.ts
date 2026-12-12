@@ -457,6 +457,8 @@ function validateBusinessRequest(
 
   const routes: Record<string, string[]> = {
     GET: [
+      '/ai-connections',
+      '/ai-agents',
       '/clients',
       '/clients/statistics',
       client,
@@ -467,6 +469,9 @@ function validateBusinessRequest(
       `${nested}/${id}`,
     ],
     POST: [
+      '/ai-connections',
+      '/ai-agents',
+      `/ai-connections/${id}/test`,
       '/clients',
       `${client}/restore`,
       catalogue,
@@ -475,6 +480,8 @@ function validateBusinessRequest(
       `${nested}/${id}/restore`,
     ],
     PATCH: [
+      `/ai-connections/${id}`,
+      `/ai-agents/${id}`,
       client,
       `${client}/(?:status|archive)`,
       `${catalogue}/${id}`,

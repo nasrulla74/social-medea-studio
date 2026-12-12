@@ -35,6 +35,8 @@ model Workspace {
   services    Service[]
   packages    ServicePackage[]
   counters    WorkspaceCounter[]
+  aiConnections AiConnection[]
+  aiAgents AiAgent[]
 
   @@map("workspaces")
 }
@@ -582,4 +584,38 @@ model AuthLoginAttempt {
 
   @@index([updatedAt])
   @@map("auth_login_attempts")
+}
+
+model AiConnection {
+  id String @id @default(uuid())
+  workspaceId String
+  name String
+  provider String
+  model String
+  credential String @db.Text
+  active Boolean @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  agents AiAgent[]
+  @@unique([workspaceId, id])
+  @@map("ai_connections")
+}
+
+model AiAgent {
+  id String @id @default(uuid())
+  workspaceId String
+  connectionId String
+  name String
+  description String @db.Text
+  model String
+  prompt String @db.Text
+  active Boolean @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  connection AiConnection @relation(fields: [workspaceId, connectionId], references: [workspaceId, id], onDelete: Restrict)
+  @@unique([workspaceId, id])
+  @@index([workspaceId, connectionId])
+  @@map("ai_agents")
 }

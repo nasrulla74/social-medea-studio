@@ -10,9 +10,12 @@ import { DatabaseModule } from './database/database.module'
 import { HealthController } from './health/health.controller'
 import { ClientsModule } from './clients/clients.module'
 
+import { AiModule } from './ai/ai.module'
+
 @Module({
   imports: [
     DatabaseModule,
+    AiModule,
     AuthModule,
     ClientsModule,
     ContactsModule,

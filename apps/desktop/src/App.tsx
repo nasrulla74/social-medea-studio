@@ -11,6 +11,8 @@ import { useNavigation } from '@/hooks/useNavigation'
 
 import './App.css'
 
+import { AiPage } from '@/features/ai/AiPage'
+
 function App() {
   const {
     activePage,
@@ -27,6 +29,9 @@ function App() {
 
   function renderPage() {
     switch (activePage) {
+      case 'ai-agents':
+        return <AiPage />
+
       case 'clients':
         return <ClientsPage />
 
