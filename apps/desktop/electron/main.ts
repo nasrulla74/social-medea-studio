@@ -4,6 +4,8 @@ import {
 } from 'electron';
 
 import { registerAuthIPC } from './auth/auth-ipc';
+import { registerManagedServerIPC } from './servers/server-ipc';
+import type { IpcMainInvokeEvent } from 'electron';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 
@@ -190,7 +192,7 @@ app.on('activate', () => {
 
 app.whenReady().then(() => {
   if (!hasInstanceLock) return;
-  registerAuthIPC(event => {
+  const trustedSender = (event: IpcMainInvokeEvent): boolean => {
     if (
       !win ||
       win.isDestroyed() ||
@@ -218,7 +220,10 @@ app.whenReady().then(() => {
     } catch {
       return false;
     }
-  });
+  };
+
+  registerAuthIPC(trustedSender);
+  registerManagedServerIPC(trustedSender);
 
   createWindow();
 });

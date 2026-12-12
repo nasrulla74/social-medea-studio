@@ -8,6 +8,7 @@ import {
   ChartNoAxesCombined,
   CreditCard,
   Settings,
+  Server,
 } from 'lucide-react'
 
 import type { LucideIcon } from 'lucide-react'
@@ -67,6 +68,12 @@ export const navigationItems = [
     label: 'Billing',
     icon: CreditCard,
     description: 'Manage invoices and billing',
+  },
+  {
+    id: 'servers',
+    label: 'Servers',
+    icon: Server,
+    description: 'Manage SSH servers and resource monitoring',
   },
   {
     id: 'settings',

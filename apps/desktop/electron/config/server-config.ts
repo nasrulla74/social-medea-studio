@@ -82,9 +82,7 @@ export async function getServerURL(): Promise<string> {
       return app.isPackaged ? '' : DEFAULT_URL
     }
 
-    throw new Error(
-      'Invalid server configuration. Configure the server again.'
-    )
+    throw Object.assign(new Error('Invalid server configuration. Configure the server again.'), { cause: error })
   }
 }
 

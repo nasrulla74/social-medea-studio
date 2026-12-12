@@ -1,4 +1,5 @@
 import { ClientsPage } from '@/features/clients'
+import { ServersPage } from '@/features/servers/ServersPage'
 import { AppSidebar } from '@/components/layout/AppSidebar'
 import { AppHeader } from '@/components/layout/AppHeader'
 import { ModulePlaceholder } from '@/components/common/ModulePlaceholder'
@@ -31,6 +32,9 @@ function App() {
     switch (activePage) {
       case 'ai-agents':
         return <AiPage />
+
+      case 'servers':
+        return <ServersPage />
 
       case 'clients':
         return <ClientsPage />

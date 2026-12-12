@@ -443,7 +443,7 @@ function validateBusinessRequest(
     typeof input.path !== 'string' ||
     input.path.length > 4096 ||
     input.path.includes('#') ||
-    /[\x00-\x20\x7f]/.test(input.path)
+    Array.from(input.path).some(char => char.charCodeAt(0) <= 32 || char.charCodeAt(0) === 127)
   ) {
     throw new Error('Invalid business request.')
   }
@@ -645,4 +645,24 @@ export function configureServer(
 
     return saveServerURL(baseURL)
   })
+}
+
+
+// Local server access is bound to a live API-authenticated owner/admin and workspace.
+// The server URL is part of the scope so two API installations cannot mix records.
+export async function getServerManagementScope(workspaceId: unknown): Promise<{key:string;revision:number}> {
+  const before = sessionRevision
+  const token = await getAccessToken()
+  const currentProfile = validateUserProfile(await request<AuthUser>('me','GET',undefined,token))
+  if (sessionRevision !== before || typeof workspaceId !== 'string' ||
+      !user || currentProfile.id !== user.id || selectedWorkspaceId !== workspaceId) {
+    throw new Error('Sign in and select your workspace to manage servers.')
+  }
+  const access = currentProfile.workspaces.find(item => item.id === workspaceId)
+  if (!access || !['owner','admin'].includes(access.role)) {
+    throw new Error('Server management requires an owner or administrator.')
+  }
+  const url = await requireServerURL()
+  if (sessionRevision !== before) throw new Error('Session changed.')
+  return {key:JSON.stringify([url,user.id,workspaceId]),revision:before}
 }

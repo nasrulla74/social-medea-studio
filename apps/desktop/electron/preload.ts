@@ -58,3 +58,17 @@ contextBridge.exposeInMainWorld(
   'desktopServer',
   Object.freeze(server)
 )
+
+
+import type { DesktopManagedServersBridge } from '../src/features/servers/types'
+
+const managedServers: DesktopManagedServersBridge = {
+  list: workspaceId => ipcRenderer.invoke('managed-servers:list', workspaceId),
+  chooseKey: workspaceId => ipcRenderer.invoke('managed-servers:choose-key', workspaceId),
+  probe: (workspaceId, draft) => ipcRenderer.invoke('managed-servers:probe', workspaceId, draft),
+  save: (workspaceId, draft) => ipcRenderer.invoke('managed-servers:save', workspaceId, draft),
+  metrics: (workspaceId, id) => ipcRenderer.invoke('managed-servers:metrics', workspaceId, id),
+  remove: (workspaceId, id) => ipcRenderer.invoke('managed-servers:remove', workspaceId, id),
+}
+
+contextBridge.exposeInMainWorld('desktopManagedServers',Object.freeze(managedServers))

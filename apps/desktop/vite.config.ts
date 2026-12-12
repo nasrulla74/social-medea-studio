@@ -54,6 +54,12 @@ export default defineConfig(({ command }) => ({
     electron({
       main: {
         entry: 'electron/main.ts',
+        vite: {
+          build: {
+            // Keep ssh2 and its optional native modules out of the Vite bundle.
+            rolldownOptions: { external: ['ssh2'] },
+          },
+        },
       },
 
       preload: {

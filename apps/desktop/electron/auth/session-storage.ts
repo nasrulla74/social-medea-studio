@@ -97,8 +97,6 @@ export async function readRefreshToken(baseURL: string):
       return null
     }
 
-    throw new Error(
-      'Unable to unlock the saved session. Unlock your keyring or clear the session.'
-    )
+    throw Object.assign(new Error('Unable to unlock the saved session. Unlock your keyring or clear the session.'), { cause: error })
   }
 }
