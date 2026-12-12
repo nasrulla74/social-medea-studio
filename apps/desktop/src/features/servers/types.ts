@@ -44,6 +44,7 @@ export interface ServerProbe {
 }
 
 export interface DesktopManagedServersBridge {
+  odoo: (workspaceId: string, request: import('./odoo').OdooRequest) => Promise<import('./odoo').OdooResult>
   docker: (workspaceId: string, request: DockerRequest) => Promise<DockerResult>
   list: (workspaceId: string) => Promise<ManagedServer[]>
   chooseKey: (workspaceId: string) => Promise<{ token: string; name: string } | null>

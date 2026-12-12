@@ -1,0 +1,181 @@
+import { dialog } from 'electron'
+import { createHash, randomUUID } from 'node:crypto'
+import { createReadStream, createWriteStream, promises as fs } from 'node:fs'
+import { Transform } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import type { Client, SFTPWrapper } from 'ssh2'
+import { z } from 'zod'
+import { archive, inventory, type OdooRequest, type OdooResult } from '../../src/features/servers/odoo'
+import worker from './odoo-worker.py?raw'
+
+const root = '/var/lib/social-medea/backups/'
+const max = 20 * 1024 ** 3
+const descriptions = {
+  create: 'Install isolated Odoo and PostgreSQL containers',
+  backup: 'Stop Odoo temporarily and back up its database, filestore and extra addons',
+  configure: 'Apply configuration and restart Odoo',
+  domain: 'Publish Odoo over HTTPS, request a Let’s Encrypt certificate and reload Nginx',
+  upload: 'Upload a trusted Odoo ZIP to private server storage',
+  restore:
+    'Create an isolated instance from this trusted backup. SQL and addons can execute code. Review integrations before use',
+}
+
+export async function chooseOperation(request: OdooRequest, host: string) {
+  if (request.op === 'list') return {}
+  if (request.op === 'download') {
+    const choice = await dialog.showSaveDialog({
+      title: 'Save sensitive Odoo backup',
+      defaultPath: 'odoo-' + request.id + '.zip',
+      filters: [{ name: 'ZIP archive', extensions: ['zip'] }],
+    })
+    return choice.canceled || !choice.filePath ? null : { file: choice.filePath }
+  }
+  let file: string | undefined
+  if (request.op === 'upload') {
+    const choice = await dialog.showOpenDialog({
+      title: 'Choose trusted Odoo backup',
+      properties: ['openFile'],
+      filters: [{ name: 'ZIP archive', extensions: ['zip'] }],
+    })
+    if (choice.canceled || choice.filePaths.length !== 1) return null
+    file = choice.filePaths[0]
+  }
+  const result = await dialog.showMessageBox({
+    title: 'Odoo Instances',
+    type: 'warning',
+    message: descriptions[request.op] + '?',
+    detail: [
+      host,
+      'id' in request && request.id,
+      'name' in request && request.name,
+      request.op === 'create' && request.version,
+      request.op === 'domain' &&
+        request.domain + ' · ' + request.email + ' · Agree to Let’s Encrypt terms',
+      file,
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    buttons: ['Cancel', 'Confirm'],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  })
+  return result.response === 1 ? { file } : null
+}
+
+// The SSH command is constant. Only a base64 JSON literal is appended to the bundled Python program.
+function execute(client: Client, payload: object): Promise<unknown> {
+  const encoded = Buffer.from(JSON.stringify(payload)).toString('base64')
+  return new Promise((resolve, reject) => {
+    client.exec('python3 -I -', (err, stream) => {
+      if (err) return reject(new Error('Unable to launch the Odoo worker.'))
+      const chunks: Buffer[] = []
+      let total = 0
+      const failed = () =>
+        reject(new Error('Odoo worker interrupted. Refresh and check server state before retrying.'))
+      function accept(chunk: Buffer, output: boolean) {
+        total += chunk.length
+        if (total > 1024 * 1024) {
+          failed()
+          stream.destroy()
+          return
+        }
+        if (output) chunks.push(chunk)
+      }
+      stream.on('data', (b: Buffer) => accept(b, true))
+      stream.stderr.on('data', (b: Buffer) => accept(b, false))
+      stream.on('error', failed)
+      stream.on('close', (code: number) => {
+        if (code !== 0) return failed()
+        try {
+          const data: unknown = JSON.parse(Buffer.concat(chunks).toString())
+          const error = z.strictObject({ error: z.string().max(220) }).safeParse(data)
+          if (error.success) reject(new Error(error.data.error))
+          else resolve(data)
+        } catch {
+          failed()
+        }
+      })
+      stream.end(worker + "\nmain('" + encoded + "')\n")
+    })
+  })
+}
+
+async function transfer(
+  client: Client,
+  local: string,
+  remote: string,
+  size: number,
+  upload: boolean,
+  expected?: string,
+) {
+  const sftp = await new Promise<SFTPWrapper>((resolve, reject) =>
+    client.sftp((error, value) => (error ? reject(error) : resolve(value))),
+  )
+  const hash = createHash('sha256')
+  let bytes = 0
+  const meter = new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      bytes += chunk.length
+      if (bytes > size) return done(new Error('Transfer too large.'))
+      hash.update(chunk)
+      done(null, chunk)
+    },
+  })
+  const temp = local + '.' + randomUUID() + '.part'
+  try {
+    if (upload)
+      await pipeline(
+        createReadStream(local),
+        meter,
+        sftp.createWriteStream(remote, { flags: 'wx', mode: 0o600 }),
+      )
+    else
+      await pipeline(
+        sftp.createReadStream(remote),
+        meter,
+        createWriteStream(temp, { flags: 'wx', mode: 0o600 }),
+      )
+    const digest = hash.digest('hex')
+    if (bytes !== size || (expected && digest !== expected)) throw new Error()
+    if (!upload) await fs.rename(temp, local)
+    return digest
+  } catch {
+    if (!upload) await fs.unlink(temp).catch(() => undefined)
+    else await new Promise<void>((resolve) => sftp.unlink(remote, () => resolve()))
+    throw new Error('Backup transfer or checksum verification failed. Check free space and SFTP access.')
+  } finally {
+    sftp.end()
+  }
+}
+
+export async function runOdoo(
+  client: Client,
+  request: OdooRequest,
+  file: string | undefined,
+  authorize: () => Promise<void>,
+): Promise<OdooResult> {
+  await authorize()
+  if (request.op === 'list') return { inventory: inventory.parse(await execute(client, request)) }
+  if (request.op === 'download') {
+    const meta = archive.parse(await execute(client, request))
+    if (!file || meta.id !== request.id) throw new Error('Invalid backup selection.')
+    await authorize()
+    await transfer(client, file, root + meta.id + '.zip', meta.size, false, meta.sha256)
+    return {}
+  }
+  if (request.op === 'upload') {
+    if (!file) throw new Error('Choose a backup.')
+    const stat = await fs.lstat(file)
+    if (!stat.isFile() || !stat.size || stat.size > max)
+      throw new Error('Choose a ZIP file up to 20 GiB.')
+    const id = randomUUID()
+    z.strictObject({ ready: z.literal(true) }).parse(
+      await execute(client, { op: 'prepare', size: stat.size }),
+    )
+    const sha256 = await transfer(client, file, root + id + '.part', stat.size, true)
+    await authorize()
+    return z.strictObject({ id: z.uuid() }).parse(await execute(client, { op: 'upload', id, sha256 }))
+  }
+  return z.strictObject({ id: z.uuid() }).parse(await execute(client, request))
+}

@@ -1,0 +1,76 @@
+import { z } from 'zod'
+
+const serverId = z.uuid()
+const id = z.uuid()
+const name = z
+  .string()
+  .trim()
+  .min(2)
+  .max(60)
+  .regex(/^[a-zA-Z0-9][a-zA-Z0-9 ._-]+$/)
+const version = z.enum(['16.0', '17.0', '18.0', '19.0', '20.0'])
+const domain = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(253)
+  .regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/)
+const settings = z.strictObject({
+  workers: z.int().min(0).max(32),
+  cron: z.int().min(0).max(8),
+  timeout: z.int().min(30).max(3600),
+  log: z.enum(['warn', 'info', 'error', 'debug']),
+})
+export const odooRequest = z.discriminatedUnion('op', [
+  z.strictObject({ serverId, op: z.literal('list') }),
+  z.strictObject({
+    serverId,
+    op: z.literal('create'),
+    name,
+    version,
+    login: z.email().max(254),
+    password: z
+      .string()
+      .min(14)
+      .max(256)
+      .regex(/^[^\r\n\0]+$/),
+  }),
+  z.strictObject({ serverId, op: z.literal('configure'), id, settings }),
+  z.strictObject({ serverId, op: z.literal('domain'), id, domain, email: z.email().max(254) }),
+  z.strictObject({ serverId, op: z.literal('backup'), id }),
+  z.strictObject({ serverId, op: z.literal('upload') }),
+  z.strictObject({ serverId, op: z.literal('download'), id }),
+  z.strictObject({ serverId, op: z.literal('restore'), id, name }),
+])
+export const archive = z.strictObject({
+  id,
+  name: z.string().max(100),
+  version,
+  created: z.string().max(40),
+  size: z
+    .int()
+    .positive()
+    .max(20 * 1024 ** 3),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  addons: z.boolean(),
+})
+export const inventory = z.strictObject({
+  instances: z.array(
+    z.strictObject({
+      id,
+      name: z.string().max(100),
+      version,
+      source: z.enum(['Orbit', 'Studio']),
+      state: z.string().max(40),
+      port: z.int().min(1).max(65535),
+      domain: z.union([domain, z.literal('')]),
+      settings: settings.nullable(),
+    }),
+  ),
+  backups: z.array(archive),
+  skipped: z.int().nonnegative(),
+})
+export type OdooRequest = z.infer<typeof odooRequest>
+export type OdooInventory = z.infer<typeof inventory>
+export type OdooSettings = z.infer<typeof settings>
+export type OdooResult = { inventory?: OdooInventory; canceled?: boolean; id?: string }

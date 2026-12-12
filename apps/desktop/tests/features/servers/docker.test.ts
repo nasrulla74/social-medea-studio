@@ -1,4 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest'
+import { createHash } from 'node:crypto'
+import { promises as fs, createReadStream, createWriteStream } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import { dockerRequest } from '../../../electron/servers/docker'
 import { registerManagedServerIPC } from '../../../electron/servers/server-ipc'
@@ -6,6 +10,9 @@ import { registerManagedServerIPC } from '../../../electron/servers/server-ipc'
 const mocks = vi.hoisted(() => ({
   handle: vi.fn(),
   confirm: vi.fn(),
+  open: vi.fn(),
+  save: vi.fn(),
+  sftp: vi.fn(),
   scope: vi.fn(),
   storage: vi.fn(),
   connect: vi.fn(),
@@ -13,7 +20,7 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock('electron', () => ({
   app: { on: vi.fn() },
-  dialog: { showMessageBox: mocks.confirm },
+  dialog: { showMessageBox: mocks.confirm, showOpenDialog: mocks.open, showSaveDialog: mocks.save },
   ipcMain: { handle: mocks.handle },
 }))
 vi.mock('../../../electron/auth/session-manager', () => ({ getServerManagementScope: mocks.scope }))
@@ -28,6 +35,7 @@ vi.mock('node:module', async (importOriginal) => {
         connect(options: { hostVerifier: (hash: string) => boolean }) {
           this.emit(options.hostVerifier(mocks.connect(options)) ? 'ready' : 'close')
         }
+        sftp = mocks.sftp
         exec = mocks.command
         end = vi.fn()
         destroy = vi.fn()
@@ -166,4 +174,71 @@ it('bounds both output streams, handles timeout and suppresses daemon error text
   reply('Docker version 27')
   reply('', 1, 'permission denied private')
   expect((await call({ serverId, op: 'networks' })).warning).toBe('Docker socket access denied.')
+})
+
+it('enforces sender, owner scope, confirmation and fingerprint for Odoo operations', async () => {
+  const body = { serverId, op: 'backup', id: serverId }
+  await expect(call(body, false, 'odoo')).rejects.toThrow('Unauthorized')
+  mocks.scope.mockRejectedValueOnce(new Error('owner or administrator'))
+  await expect(call(body, true, 'odoo')).rejects.toThrow('owner')
+  mocks.confirm.mockResolvedValueOnce({ response: 0 })
+  expect(await call(body, true, 'odoo')).toEqual({ canceled: true })
+  expect(mocks.connect).not.toHaveBeenCalled()
+  mocks.connect.mockReturnValue('ff'.repeat(32))
+  await expect(call(body, true, 'odoo')).rejects.toThrow('fingerprint')
+  expect(mocks.command).not.toHaveBeenCalled()
+})
+it('runs the fixed Odoo worker and rejects unexpected response fields', async () => {
+  const body = { serverId, op: 'list' }
+  reply('{"instances":[],"backups":[],"skipped":0}')
+  expect(await call(body, true, 'odoo')).toEqual({
+    inventory: { instances: [], backups: [], skipped: 0 },
+  })
+  expect(mocks.command.mock.calls[0][0]).toBe('python3 -I -')
+  reply('{"instances":[],"backups":[],"skipped":0,"secret":"test"}')
+  await expect(call(body, true, 'odoo')).rejects.toThrow()
+})
+
+it('streams Odoo uploads and verifies downloads before replacing the destination', async () => {
+  const dir = await fs.mkdtemp(join(tmpdir(), 'odoo-test-'))
+  const file = join(dir, 'backup.zip')
+  const remote = join(dir, 'remote.zip')
+  const bytes = Buffer.from('test data')
+  const sha256 = createHash('sha256').update(bytes).digest('hex')
+  try {
+    await fs.writeFile(file, bytes)
+    mocks.open.mockResolvedValue({ filePaths: [file], canceled: false })
+    mocks.save.mockResolvedValue({ filePath: file, canceled: false })
+    mocks.sftp.mockImplementation((callback) =>
+      callback(null, {
+        createReadStream: () => createReadStream(remote),
+        createWriteStream: (_path: string, options: object) => createWriteStream(remote, options),
+        end: vi.fn(),
+      }),
+    )
+    reply(JSON.stringify({ ready: true }))
+    reply(JSON.stringify({ id: serverId }))
+    await call({ serverId, op: 'upload' }, true, 'odoo')
+    expect(await fs.readFile(remote, 'utf8')).toEqual('test data')
+    await fs.writeFile(file, 'preserve me')
+    const meta = {
+      id: serverId,
+      name: 'Test',
+      version: '19.0',
+      created: '2026-01-01',
+      addons: true,
+      size: bytes.length,
+      sha256,
+    }
+    reply(JSON.stringify({ ...meta, sha256: 'b'.repeat(64) }))
+    const download = { serverId, op: 'download', id: serverId }
+    await expect(call(download, true, 'odoo')).rejects.toThrow('checksum')
+    expect(await fs.readFile(file, 'utf8')).toBe('preserve me')
+    reply(JSON.stringify(meta))
+    await call(download, true, 'odoo')
+    expect(await fs.readFile(file, 'utf8')).toBe('test data')
+    expect((await fs.readdir(dir)).length).toBe(2)
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
 })

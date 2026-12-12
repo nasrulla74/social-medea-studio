@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import {
   Plus, RefreshCw, Pencil, Trash2, Activity, X, KeyRound,
-  ShieldCheck, ShieldAlert, ServerCog, Wifi, Container,
+  ShieldCheck, ShieldAlert, ServerCog, Wifi, Container, Boxes,
 } from 'lucide-react'
+import { OdooPanel } from './OdooPanel'
 import { DockerPanel } from './DockerPanel'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/common/IconButton'
@@ -43,7 +44,7 @@ function WorkspaceServers({workspaceId}:{workspaceId:string}) {
   const [observed,setObserved] = useState('')
   const [probed,setProbed] = useState(false)
   const [selectedId,setSelectedId] = useState<string|null>(null)
-  const [docker,setDocker] = useState(false)
+  const [tab,setTab] = useState<'overview'|'docker'|'odoo'>('overview')
   const [metrics,setMetrics] = useState<ServerMetrics|null>(null)
 
   async function bridge() {
@@ -132,7 +133,7 @@ function WorkspaceServers({workspaceId}:{workspaceId:string}) {
       const b=await bridge()
       const result=await b.metrics(workspaceId,id)
       if(!result.trusted||!result.metrics)throw new Error('Could not verify the saved server.')
-      setDocker(false)
+      setTab('overview')
       setSelectedId(id)
       setMetrics(result.metrics)
       setDraft(null)
@@ -155,7 +156,7 @@ function WorkspaceServers({workspaceId}:{workspaceId:string}) {
   const selected = servers.find(s=>s.id===selectedId)
   const rows=servers.filter(s=>`${s.name} ${s.host} ${s.username}`.toLowerCase().includes(search.toLowerCase()))
   return <PageContainer className="gap-3 text-[12px]">
-    <PageHeader title="Servers" description="SSH connections, resource monitoring and Docker management."/>
+    <PageHeader title="Servers" description="SSH connections, resource monitoring, Docker and Odoo management."/>
     <div className="flex min-w-0 items-center gap-2 border-b border-border pb-2">
       <span className="text-muted-foreground">{servers.length} saved server{servers.length===1?'':'s'} · Device-only encrypted storage</span>
       <div className="flex-1"/>
@@ -176,7 +177,7 @@ function WorkspaceServers({workspaceId}:{workspaceId:string}) {
             <td className="p-2"><span className="inline-flex items-center gap-1" title={item.fingerprint}><ShieldCheck size={13}/> Pinned</span></td>
             <td className="flex gap-0 p-1">
               <IconButton icon={Activity} label="Monitor server" disabled={busy} onClick={()=>loadMetrics(item.id)}/>
-              <IconButton icon={Container} label="Manage Docker" disabled={busy} onClick={()=>{setDraft(null);setSelectedId(item.id);setDocker(true);setMetrics(null);setMessage('');setError('')}}/>
+              <IconButton icon={Container} label="Manage Docker" disabled={busy} onClick={()=>{setDraft(null);setSelectedId(item.id);setTab('docker');setMetrics(null);setMessage('');setError('')}}/>
               <IconButton icon={Pencil} label="Edit server" disabled={busy} onClick={()=>edit(item)}/>
               <IconButton icon={Trash2} label="Remove server" disabled={busy} onClick={()=>remove(item)}/>
             </td>
@@ -208,14 +209,15 @@ function WorkspaceServers({workspaceId}:{workspaceId:string}) {
       </form>}
     </div>
     {!draft && selected && <section className="min-w-0 rounded-md border border-border bg-background p-3">
-      <div className="mb-3 flex items-center gap-2 border-b pb-2">
+      <div className="mb-3 flex flex-wrap items-center gap-2 border-b pb-2">
         <span className="truncate font-semibold">{selected.name} · {selected.host}</span>
-        <Button size="sm" variant={!docker?'secondary':'ghost'} aria-pressed={!docker} disabled={busy} onClick={()=>loadMetrics(selected.id)}><Activity/>Overview</Button>
-        <Button size="sm" variant={docker?'secondary':'ghost'} aria-pressed={docker} disabled={busy} onClick={()=>{setDocker(true);setMessage('')}}><Container/>Docker</Button>
+        <Button size="sm" variant={tab==='overview'?'secondary':'ghost'} aria-pressed={tab==='overview'} disabled={busy} onClick={()=>loadMetrics(selected.id)}><Activity/>Overview</Button>
+        <Button size="sm" variant={tab==='docker'?'secondary':'ghost'} aria-pressed={tab==='docker'} disabled={busy} onClick={()=>{setTab('docker');setMessage('')}}><Container/>Docker</Button>
+        <Button size="sm" variant={tab==='odoo'?'secondary':'ghost'} aria-pressed={tab==='odoo'} disabled={busy} onClick={()=>{setTab('odoo');setMessage('')}}><Boxes/>Odoo Instances</Button>
         <div className="flex-1"/>
         <IconButton icon={X} label="Close server details" disabled={busy} onClick={()=>{setMetrics(null);setSelectedId(null);setMessage('')}}/>
       </div>
-      {docker ? <DockerPanel key={selected.id+selected.updatedAt} workspaceId={workspaceId} server={selected}/> : metrics && <div>
+      {tab==='odoo' ? <OdooPanel key={selected.id+selected.updatedAt} workspaceId={workspaceId} server={selected}/> : tab==='docker' ? <DockerPanel key={selected.id+selected.updatedAt} workspaceId={workspaceId} server={selected}/> : metrics && <div>
         <div className="text-muted-foreground">{metrics.hostname} · {metrics.os}</div>
         <div className="mt-3 grid grid-cols-2 gap-2">
           {([['CPU',`${metrics.cpuPercent}% (${metrics.cores} cores)`],['RAM',`${humanBytes(metrics.memoryUsed)} / ${humanBytes(metrics.memoryTotal)}`],['Disk',`${humanBytes(metrics.diskUsed)} / ${humanBytes(metrics.diskTotal)}`],['Uptime',`${Math.floor(metrics.uptimeSeconds/86400)} ${Math.floor(metrics.uptimeSeconds/86400)===1?"day":"days"}`]] as const).map(([label,value])=><div key={label} className="rounded border border-border p-2"><div className="text-muted-foreground">{label}</div><div className="mt-1 font-medium">{value}</div></div>)}
