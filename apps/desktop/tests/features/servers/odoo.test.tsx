@@ -99,3 +99,40 @@ it('lists Orbit instances, backs up and restores to a separate instance', async 
     vi.unstubAllGlobals()
   }
 })
+
+it('keeps transfer controls available when Docker inventory fails', async () => {
+  const odoo = vi.fn(async () => ({
+    inventory: {
+      instances: [],
+      skipped: 0,
+      dockerWarning: 'Docker unavailable.',
+      backups: [
+        {
+          id,
+          name: 'Saved',
+          sha256: 'a'.repeat(64),
+          size: 1000,
+          addons: true,
+          created: '2026-01-01',
+          version: '17.0',
+        },
+      ],
+    },
+  }))
+  vi.stubGlobal('desktopManagedServers', { odoo })
+  try {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <OdooPanel server={server} workspaceId="demo" />
+      </QueryClientProvider>,
+    )
+    await screen.findByText(/Docker unavailable/)
+    expect(screen.getByRole('button', { name: 'New instance' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Upload ZIP' })).toBeEnabled()
+    fireEvent.click(screen.getByText(/Backups · 1/))
+    expect(screen.getByLabelText('Download ZIP')).toBeEnabled()
+    expect(screen.getByLabelText('Restore as new instance')).toBeDisabled()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

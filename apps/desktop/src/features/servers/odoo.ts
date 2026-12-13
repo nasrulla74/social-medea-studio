@@ -55,6 +55,7 @@ export const archive = z.strictObject({
   addons: z.boolean(),
 })
 export const inventory = z.strictObject({
+  dockerWarning: z.string().min(1).max(220).optional(),
   instances: z.array(
     z.strictObject({
       id,

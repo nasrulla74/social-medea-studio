@@ -118,6 +118,7 @@ export function OdooPanel({ workspaceId, server }: { workspaceId: string; server
     Object.values(row).join(' ').toLowerCase().includes(search.toLowerCase()),
   )
   const busy = pending !== null
+  const unavailable = !data || Boolean(data.dockerWarning)
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -165,11 +166,16 @@ export function OdooPanel({ workspaceId, server }: { workspaceId: string; server
           <CloudUpload />
           Upload ZIP
         </Button>
-        <Button size="sm" disabled={!data || busy} onClick={() => open({ kind: 'create' })}>
+        <Button size="sm" disabled={unavailable || busy} onClick={() => open({ kind: 'create' })}>
           <Plus />
           New instance
         </Button>
       </div>
+      {data?.dockerWarning && (
+        <p role="alert" className="rounded border bg-muted p-2">
+          {data.dockerWarning} Backup uploads and downloads remain available.
+        </p>
+      )}
       {(error || directory.error) && (
         <p
           role="alert"
@@ -241,7 +247,7 @@ export function OdooPanel({ workspaceId, server }: { workspaceId: string; server
                             <IconButton
                               icon={RotateCcw}
                               label="Restore as new instance"
-                              disabled={busy}
+                              disabled={busy || unavailable}
                               onClick={() => open({ kind: 'restore', backup: row })}
                             />
                           </div>
@@ -310,7 +316,7 @@ export function OdooPanel({ workspaceId, server }: { workspaceId: string; server
               : 'Studio and Orbit instances · Loopback ports only · Backups temporarily stop Odoo and include its database, filestore and extra addons.'}
           </p>
         </div>
-        {panel && (
+        {panel && !unavailable && (
           <OdooForm
             key={
               panel.kind +

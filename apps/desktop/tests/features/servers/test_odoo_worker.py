@@ -18,6 +18,45 @@ w = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(w)
 
 
+class InventoryTest(unittest.TestCase):
+    def test_list_does_not_change_memory_limit(self):
+        with (
+            patch.object(w.os, "geteuid", return_value=0),
+            patch.object(w.os, "umask"),
+            patch.dict(w.os.environ),
+            patch.object(w.resource, "setrlimit") as limits,
+            patch.object(w, "inventory", return_value={}) as inventory,
+        ):
+            w.dispatch({"op": "list"})
+            inventory.assert_called_once()
+            limits.assert_not_called()
+
+    def test_archive_limit_restored_after_exception(self):
+        with (
+            patch.object(w.resource, "getrlimit", return_value=(2 * w.GIB, 3 * w.GIB)),
+            patch.object(w.resource, "setrlimit") as limits,
+        ):
+            with self.assertRaises(ValueError), w.archive_limit():
+                raise ValueError()
+            self.assertEqual(
+                [call.args[1] for call in limits.call_args_list],
+                [(w.GIB, 3 * w.GIB), (2 * w.GIB, 3 * w.GIB)],
+            )
+
+    def test_docker_error_does_not_return_raw_stderr(self):
+        def fail(*args, **kwargs):
+            kwargs["stderr"].write(b"pthread_create failed: SECRET")
+            return Mock(returncode=2)
+
+        with (
+            patch.object(w.subprocess, "run", side_effect=fail),
+            self.assertRaises(w.Failure) as raised,
+        ):
+            w.capture("ps", "-a")
+        self.assertIn("thread limits", str(raised.exception))
+        self.assertNotIn("SECRET", str(raised.exception))
+
+
 class WorkerTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -57,6 +96,17 @@ class WorkerTest(unittest.TestCase):
         p = patch.object(obj, key, value)
         self.addCleanup(p.stop)
         return p.start()
+
+    def test_backups_available_without_docker(self):
+        key = str(uuid.uuid4())
+        (self.store / (key + ".json")).write_text(
+            json.dumps({"id": key, "size": 3, "created": "today"})
+        )
+        (self.store / (key + ".zip")).write_bytes(b"zip")
+        self.capture.side_effect = w.Failure("Docker daemon unavailable.")
+        result = w.inventory()
+        self.assertEqual(result["dockerWarning"], "Docker daemon unavailable.")
+        self.assertEqual(result["backups"][0]["id"], key)
 
     def test_standard_zip(self):
         with zipfile.ZipFile(self.archive, "w") as z:

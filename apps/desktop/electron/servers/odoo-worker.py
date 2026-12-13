@@ -94,7 +94,8 @@ def space(path, needed):
 
 
 def run(args, message, timeout=60, stdin=NULL, stdout=NULL, data=None, check=True):
-    with tempfile.TemporaryFile() as output:
+    listing = args[: len(DOCKER) + 1] == [*DOCKER, "ps"]
+    with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
         result = subprocess.run(
             args,
             check=False,
@@ -102,10 +103,38 @@ def run(args, message, timeout=60, stdin=NULL, stdout=NULL, data=None, check=Tru
             input=data,
             stdout=output if stdout is None else stdout,
             umask=0o022 if args[0] == "certbot" else -1,
-            stderr=NULL,
+            stderr=errors if listing else NULL,
             timeout=timeout,
         )
         if result.returncode:
+            if check and listing:
+                errors.seek(0)
+                reason = errors.read(8192).lower()
+                if b"permission denied" in reason:
+                    raise Failure("Docker socket access denied. Check SSH account permissions.")
+                if (
+                    b"cannot connect" in reason
+                    or b"connection refused" in reason
+                    or b"no such file" in reason
+                ):
+                    raise Failure(
+                        "Docker daemon unavailable. Check /var/run/docker.sock on the server."
+                    )
+                if any(
+                    term in reason
+                    for term in (
+                        b"pthread_create",
+                        b"out of memory",
+                        b"cannot allocate",
+                        b"failed to reserve",
+                    )
+                ):
+                    raise Failure(
+                        "Docker could not allocate resources. Check server memory and thread limits."
+                    )
+                raise Failure(
+                    f"Docker container listing failed (exit {result.returncode}). Check Docker on the server."
+                )
             if check:
                 raise Failure(message)
             return None
@@ -200,11 +229,19 @@ def metadata(key):
 
 
 def inventory():
-    states = dict(
-        line.split(" ", 1)
-        for line in capture("ps", "-a", "--format", "{{.Names}} {{.State}}").splitlines()
-    )
     result = {"instances": [], "backups": [], "skipped": 0}
+    try:
+        states = dict(
+            line.split(" ", 1)
+            for line in capture("ps", "-a", "--format", "{{.Names}} {{.State}}").splitlines()
+        )
+    except (Failure, OSError, subprocess.TimeoutExpired, ValueError) as error:
+        states = {}
+        result["dockerWarning"] = (
+            str(error)
+            if isinstance(error, Failure)
+            else "Docker status unavailable. Check the Docker CLI and daemon on the server."
+        )
     for root in (STUDIO, ORBIT):
         for manifest in root.glob("*/manifest.json"):
             base = manifest.parent
@@ -212,7 +249,11 @@ def inventory():
                 m = instance(base)
                 status = m.get("status")
                 state = (
-                    states.get(m["applicationContainer"], "missing") if status == "ready" else status
+                    states.get(
+                        m["applicationContainer"], "unknown" if "dockerWarning" in result else "missing"
+                    )
+                    if status == "ready"
+                    else status
                 )
                 result["instances"].append(
                     {
@@ -235,6 +276,18 @@ def inventory():
             result["skipped"] += 1
     result["backups"].sort(key=lambda item: item["created"], reverse=True)
     return result
+
+
+@contextlib.contextmanager
+def archive_limit():
+    # Bound ZIP central-directory decoding without limiting Docker's Go runtime.
+    soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+    ceiling = GIB if soft == resource.RLIM_INFINITY else min(soft, GIB)
+    resource.setrlimit(resource.RLIMIT_AS, (ceiling, hard))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_AS, (soft, hard))
 
 
 def inspect_zip(archive):
@@ -296,6 +349,7 @@ def inspect_zip(archive):
         return v, total, any(p.startswith(("addons/", "extra-addons/")) for p in files), manifest
 
 
+@archive_limit()
 def publish(key, name, expected=None):
     path = private(STORE / (key + ".part"))
     try:
@@ -441,6 +495,7 @@ def backup(base, m):
         path.unlink(missing_ok=True)
 
 
+@archive_limit()
 def extract(archive, stage):
     v, total, _, manifest = inspect_zip(archive)
     space(stage, total)
@@ -919,10 +974,6 @@ def publish_domain(base, m, req):
 
 def dispatch(req):
     os.umask(0o077)
-    # Bound memory even while zipfile is decoding an untrusted central directory.
-    _, hard = resource.getrlimit(resource.RLIMIT_AS)
-    ceiling = GIB if hard == resource.RLIM_INFINITY else min(hard, GIB)
-    resource.setrlimit(resource.RLIMIT_AS, (ceiling, hard))
     os.environ["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
     for key in ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_TLS", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"):
         os.environ.pop(key, None)
