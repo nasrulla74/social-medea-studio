@@ -25,6 +25,8 @@ interface LoginPageProps {
 
 export function LoginPage({ onLogin }: LoginPageProps) {
   const [showServerSettings, setShowServerSettings] = useState(false)
+  const [mode, setMode] = useState<'login'|'recover'|'join'>('login')
+  const [notice, setNotice] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -47,7 +49,20 @@ export function LoginPage({ onLogin }: LoginPageProps) {
     setBusy(true)
     setError('')
 
+    setNotice('')
     try {
+      if (mode !== 'login') {
+        const data = new FormData(event.currentTarget)
+        if (!window.desktopAuth?.account) throw new Error('Update the desktop app.')
+        await window.desktopAuth.account({
+          op: mode, email: email.trim(), password, code: data.get('code'),
+          ...(mode === 'join' ? { name: data.get('name') } : {}),
+        })
+        setNotice(mode === 'join' ? 'Invitation accepted. Sign in to continue.' : 'Password reset. Sign in and generate a new recovery code.')
+        setPassword('')
+        setMode('login')
+        return
+      }
       await onLogin({
         email: email.trim(),
         password,
@@ -82,7 +97,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
           </h1>
 
           <p className="text-xs text-muted-foreground">
-            Sign in to your workspace
+            {mode === 'login' ? 'Sign in to your workspace' : mode === 'recover' ? 'Reset your password' : 'Accept an invitation'}
           </p>
         </div>
 
@@ -99,6 +114,12 @@ export function LoginPage({ onLogin }: LoginPageProps) {
         )}
 
         <form onSubmit={submit} className="space-y-4">
+          {notice && <p className="text-xs" role="status">{notice}</p>}
+          {mode !== 'login' && <div key={mode} className="space-y-2 text-xs">
+            {mode === 'join' && <Input name="name" placeholder="Your name" required minLength={2}/>}
+            <Input type="password" autoComplete="off" name="code" required pattern="[a-f0-9]{48}" placeholder={mode === 'join' ? 'Invitation code' : 'One-time recovery code'}/>
+            <p>{mode === 'join' ? 'Use your existing password or choose at least 16 characters for a new account.' : 'Enter your saved recovery code and a new password of at least 16 characters.'}</p>
+          </div>}
           <div className="space-y-1.5">
             <label htmlFor="login-email" className="text-xs font-medium">
               Email address
@@ -126,7 +147,8 @@ export function LoginPage({ onLogin }: LoginPageProps) {
               <Input
                 id="login-password"
                 type={showPassword ? 'text' : 'password'}
-                autoComplete="current-password"
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                minLength={mode === 'recover' ? 16 : 1}
                 placeholder="Enter your password"
                 value={password}
                 onChange={event => setPassword(event.target.value)}
@@ -176,9 +198,16 @@ export function LoginPage({ onLogin }: LoginPageProps) {
 
           <Button type="submit" className="w-full" disabled={busy || showServerSettings}>
             {busy && <LoaderCircle className="size-4 animate-spin" />}
-            {busy ? 'Signing in...' : 'Sign in'}
+            {busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : mode === 'recover' ? 'Reset password' : 'Join workspace'}
           </Button>
         </form>
+        <div className="mt-2 flex justify-center gap-3 text-xs">
+          {(['login','recover','join'] as const).filter(key=>key!==mode).map(key=>
+            <button type="button" className="hover:underline" disabled={busy} key={key}
+              onClick={()=>{setMode(key);setPassword('');setShowPassword(false);setError('');setNotice('')}}>
+              {{login:'Back to sign in',recover:'Forgot password?',join:'Accept invitation'}[key]}
+            </button>)}
+        </div>
 
         <div className="mt-4 flex justify-center">
           <Button

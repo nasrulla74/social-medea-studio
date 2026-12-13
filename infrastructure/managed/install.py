@@ -34,6 +34,7 @@ TABLES = [
     "ai_connections",
     "ai_agents",
     "server_vaults",
+    "workspace_invites",
 ]
 
 

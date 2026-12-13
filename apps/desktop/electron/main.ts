@@ -1,3 +1,4 @@
+import { checkForDesktopUpdates } from './updates';
 import {
   app,
   BrowserWindow,
@@ -192,6 +193,7 @@ app.on('activate', () => {
 
 app.whenReady().then(() => {
   if (!hasInstanceLock) return;
+  checkForDesktopUpdates();
   const trustedSender = (event: IpcMainInvokeEvent): boolean => {
     if (
       !win ||

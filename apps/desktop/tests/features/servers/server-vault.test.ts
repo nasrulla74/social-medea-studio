@@ -28,3 +28,18 @@ it('binds server vaults to their context, authenticates contents and omits local
   await expect(openServers(value, pw + 'x', 'one')).rejects.toThrow()
   await expect(openServers(value.slice(0, -5) + 'abcde', pw, 'one')).rejects.toThrow()
 }, 30000)
+
+import { mergeVault } from '../../../electron/servers/vault-sync'
+it('merges independent edits while preserving IDs and rejects changed pins, conflicts and removals', () => {
+  const baseline = mergeVault('dev', [server], [], []).baseline
+  const remote = { ...baseline[0], name: 'Remote' }
+  expect(mergeVault('dev', [server], [remote], baseline).rows[0]).toMatchObject({
+    name: 'Remote',
+    id: server.id,
+  })
+  expect(mergeVault('dev', [{ ...server, name: 'Local' }], baseline, baseline).upload).toBe(true)
+  expect(() => mergeVault('dev', [{ ...server, name: 'Local' }], [remote], baseline)).toThrow()
+  expect(() => mergeVault('dev', [server], [{ ...remote, fingerprint: 'another' }], baseline)).toThrow()
+  expect(() => mergeVault('dev', [], [remote], baseline)).toThrow()
+  expect(mergeVault('dev', [], [remote], []).incoming).toEqual([remote])
+})

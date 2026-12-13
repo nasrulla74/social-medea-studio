@@ -1,3 +1,4 @@
+import { operation, management, generated, done, sessionList } from '../../src/features/auth/account'
 import { hostname } from 'node:os'
 import type {
   DesktopBusinessRequest,
@@ -50,6 +51,10 @@ let persistent = false
 let user: AuthUser | null = null
 let selectedWorkspaceId: string | null = null
 let sessionRevision = 0
+let onSessionChange: (() => void) | undefined
+export function registerSessionReset(callback: () => void) {
+  onSessionChange = callback
+}
 
 let pending: Promise<unknown> = Promise.resolve()
 
@@ -136,6 +141,7 @@ async function request<T>(
 function resetMemory(): void {
   selectedWorkspaceId = null
   sessionRevision += 1
+  onSessionChange?.()
   accessToken = null
   refreshToken = null
   accessExpiresAt = 0
@@ -242,6 +248,7 @@ function initializeWorkspace(): void {
       : null
 
   sessionRevision += 1
+  onSessionChange?.()
 }
 
 export function selectWorkspace(id: unknown): Promise<void> {
@@ -257,6 +264,7 @@ export function selectWorkspace(id: unknown): Promise<void> {
 
     selectedWorkspaceId = id
     sessionRevision += 1
+    onSessionChange?.()
   })
 }
 
@@ -432,6 +440,19 @@ export function getAccessToken(): Promise<string> {
 }
 
 
+export function accountRequest(input: unknown) {
+  const parsed = operation.safeParse(input)
+  if (!parsed.success) throw new Error('Check the email, code and password requirements.')
+  const action = parsed.data
+  return serialize(async () => {
+    const token = action.op === 'recover' || action.op === 'join' ? undefined : await refreshAccessToken()
+    const data = await request('account', 'POST', action, token)
+    if (action.op === 'sessions') return sessionList.parse(data)
+    if (action.op === 'recovery') return generated.parse(data)
+    return done.parse(data)
+  })
+}
+
 function validateBusinessRequest(
   input: DesktopBusinessRequest
 ): void {
@@ -446,6 +467,12 @@ function validateBusinessRequest(
     Array.from(input.path).some(char => char.charCodeAt(0) <= 32 || char.charCodeAt(0) === 127)
   ) {
     throw new Error('Invalid business request.')
+  }
+
+  if (input.path === '/workspace-admin') {
+    if ((input.method === 'GET' && input.body === undefined) ||
+        (input.method === 'POST' && management.safeParse(input.body).success)) return
+    throw new Error('Invalid workspace management request.')
   }
 
   const pathname = input.path.split('?')[0]

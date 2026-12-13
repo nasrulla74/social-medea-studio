@@ -44,7 +44,7 @@ export interface ServerProbe {
 }
 
 export interface DesktopManagedServersBridge {
-  vault: (workspaceId: string, request: { action: 'export'|'import'|'publish'|'restore'; passphrase: string }) => Promise<string>
+  vault: (workspaceId: string, request: { action: 'export'|'import'|'publish'|'restore'|'sync'|'stop'|'status'; passphrase: string }) => Promise<string>
   postgres: (workspaceId: string, request: import('./postgres').PgRequest) => Promise<import('./postgres').PgResult>
   odoo: (workspaceId: string, request: import('./odoo').OdooRequest) => Promise<import('./odoo').OdooResult>
   docker: (workspaceId: string, request: DockerRequest) => Promise<DockerResult>

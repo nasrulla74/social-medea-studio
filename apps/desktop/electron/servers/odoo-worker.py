@@ -1167,10 +1167,10 @@ def calendar(settings):
     return ("" if day == "daily" else day + " ") + "*-*-* " + time_value + ":00 UTC"
 
 
-def save_schedule(base, settings, source=None):
+def save_schedule(base, settings, source=None, kind="odoo"):
     key = identifier(base.name)
     folder = SCHEDULES / key
-    name = "studio-odoo-" + key
+    name = "studio-" + kind + "-" + key
     service, timer = UNITS / (name + ".service"), UNITS / (name + ".timer")
     marker = "# Social Medea backup " + key + "\n"
     require(not folder.is_symlink(), "Invalid scheduler path.")
@@ -1213,7 +1213,7 @@ def save_schedule(base, settings, source=None):
                 service,
                 marker
                 + f"""[Unit]
-Description=Odoo backup {key}
+Description={kind} backup {key}
 After=docker.service
 [Service]
 Type=oneshot
@@ -1227,7 +1227,7 @@ TimeoutStartSec=infinity
                 timer,
                 marker
                 + f"""[Unit]
-Description=Odoo backup timer {key}
+Description={kind} backup timer {key}
 [Timer]
 OnCalendar={when}
 Persistent=false

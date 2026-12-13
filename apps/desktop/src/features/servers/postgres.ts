@@ -1,3 +1,4 @@
+import { scheduleSettings, storage, bucket } from './odoo'
 import { z } from 'zod'
 const serverId = z.uuid()
 const id = z.uuid()
@@ -20,6 +21,18 @@ const identity = {
   version: z.enum(['16', '17']),
 }
 export const pgRequest = z.discriminatedUnion('op', [
+  z.strictObject({ serverId, id, op: z.literal('schedule'), settings: scheduleSettings.nullable() }),
+  z.strictObject({ serverId, id, op: z.literal('storage'), settings: storage.nullable() }),
+  z.strictObject({ serverId, id, op: z.literal('mirror'), backupId: id }),
+  z.strictObject({
+    serverId,
+    id,
+    op: z.literal('restore'),
+    backupId: id,
+    name: username,
+    username,
+    password,
+  }),
   z.strictObject({ serverId, op: z.literal('list') }),
   z.strictObject({ serverId, op: z.literal('create'), ...identity, username, password }),
   z.strictObject({
@@ -45,7 +58,25 @@ export const databases = z.array(
     users: z.array(z.strictObject({ username, access, enabled: z.boolean() })),
     size: z.int().nonnegative(),
     sessions: z.int().nonnegative(),
-    backups: z.array(z.strictObject({ id, created: z.string().max(40), size: z.int().positive() })),
+    r2: bucket.nullable().optional(),
+    schedule: scheduleSettings
+      .extend({
+        last: z
+          .strictObject({ state: z.enum(['running', 'success', 'failed']), at: z.string().max(40) })
+          .optional(),
+      })
+      .nullable()
+      .optional(),
+    backups: z.array(
+      z.strictObject({
+        id,
+        local: z.boolean().optional(),
+        scheduled: z.boolean().optional(),
+        r2: bucket.optional(),
+        created: z.string().max(40),
+        size: z.int().positive(),
+      }),
+    ),
   }),
 )
 export type PgRequest = z.infer<typeof pgRequest>

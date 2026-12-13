@@ -6,10 +6,20 @@ import { serverVaultRequest } from '../auth/session-manager'
 import { withServerStorage, type StoredServer } from './server-storage'
 import { validateFingerprint, validateServer } from './server-validation'
 
-const request = z.strictObject({
-  action: z.enum(['export', 'import', 'publish', 'restore']),
-  passphrase: z.string().min(16).max(256),
-})
+import { mergeVault } from './vault-sync'
+
+let active: { scope: string; timer?: ReturnType<typeof setTimeout>; status: string } | undefined
+export function stopSync() {
+  clearTimeout(active?.timer)
+  active = undefined
+}
+const request = z.union([
+  z.strictObject({ action: z.enum(['status', 'stop']), passphrase: z.literal('') }),
+  z.strictObject({
+    action: z.enum(['export', 'import', 'publish', 'restore', 'sync']),
+    passphrase: z.string().min(16).max(256),
+  }),
+])
 const envelope = z
   .string()
   .max(90000)
@@ -97,7 +107,15 @@ export async function transferServers(
   const parsed = request.safeParse(raw)
   if (!parsed.success) throw new Error('Use a vault passphrase of 16–256 characters.')
   const { action, passphrase } = parsed.data
-  const remote = action === 'restore' || action === 'publish'
+  if (action === 'status') return active?.scope === scope ? active.status : ''
+  if (action === 'stop') {
+    stopSync()
+    return 'Sync off.'
+  }
+  if (action === 'sync') stopSync()
+  else if (active?.timer && action !== 'export')
+    throw Error('Turn off sync before transferring connections.')
+  const remote = action === 'sync' || action === 'restore' || action === 'publish'
   const context = remote ? 'account:' + scope : 'studio-transfer-v1'
   const canceled = 'Transfer canceled.'
   async function confirm(message: string, detail: string) {
@@ -121,6 +139,70 @@ export async function transferServers(
     if (reply.status !== 200 && reply.status !== 201)
       throw new Error('Server backup unavailable. Confirm the production API and workspace.')
     return z.object({ data: z.unknown() }).parse(reply.body).data
+  }
+  if (action === 'sync') {
+    if (
+      !(await confirm(
+        'Enable automatic encrypted sync for this session?',
+        'Upload local connections, including SSH credentials, to this account. You will be asked before importing new or changed connections. Deletions and conflicts pause sync.',
+      ))
+    )
+      return canceled
+    const session: NonNullable<typeof active> = { scope, status: 'Sync starting…' }
+    active = session
+    let baseline: ReturnType<typeof mergeVault>['baseline'] = []
+    function check() {
+      if (active !== session) throw Error('Sync stopped.')
+    }
+    async function sync() {
+      try {
+        const entry = cloud.parse(await account())
+        const remoteRows = entry ? await openServers(entry.ciphertext, passphrase, context) : []
+        check()
+        baseline = await withServerStorage(async (all) => {
+          check()
+          const merged = mergeVault(
+            scope,
+            all.filter((s) => s.scope === scope),
+            remoteRows,
+            baseline,
+          )
+          if (!merged.rows.length) throw Error('Save a connection on one device first.')
+          if (
+            merged.incoming.length &&
+            !(await confirm(
+              'Accept these SSH connections from your account?',
+              merged.incoming
+                .map((s) => s.username + '@' + s.host + ':' + s.port + ' · ' + s.fingerprint)
+                .join('\n'),
+            ))
+          )
+            throw Error('Import declined.')
+          check()
+          if (merged.upload) {
+            const ciphertext = await sealServers(merged.rows, passphrase, context)
+            check()
+            await account({ revision: entry?.revision ?? 0, ciphertext })
+          }
+          await verify()
+          check()
+          return {
+            value: merged.baseline,
+            next: merged.incoming.length
+              ? [...all.filter((s) => s.scope !== scope), ...merged.rows]
+              : undefined,
+          }
+        })
+        check()
+        session.status = 'Synced · ' + new Date().toLocaleTimeString()
+        session.timer = setTimeout(() => void sync(), 60000)
+      } catch (e) {
+        session.timer = undefined
+        session.status = 'Sync paused · ' + (e instanceof Error ? e.message : 'Check account access.')
+      }
+    }
+    await sync()
+    return session.status
   }
   if (action === 'export' || action === 'publish') {
     const rows = await withServerStorage(async (all) => ({

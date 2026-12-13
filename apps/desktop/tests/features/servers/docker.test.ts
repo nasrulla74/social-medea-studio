@@ -25,7 +25,7 @@ vi.mock('electron', () => ({
   dialog: { showMessageBox: mocks.confirm, showOpenDialog: mocks.open, showSaveDialog: mocks.save },
   ipcMain: { handle: mocks.handle },
 }))
-vi.mock('../../../electron/auth/session-manager', () => ({ getServerManagementScope: mocks.scope }))
+vi.mock('../../../electron/auth/session-manager', () => ({ getServerManagementScope: mocks.scope, registerSessionReset: vi.fn() }))
 vi.mock('../../../electron/servers/server-storage', () => ({ withServerStorage: mocks.storage }))
 vi.mock('node:module', async (importOriginal) => {
   const original = await importOriginal<typeof import('node:module')>()
@@ -280,6 +280,11 @@ it.each([
   { op: 'access', username: 'demo', access: 'superuser' },
   { op: 'settings', settings: { connections: 0 } },
   { op: 'sql', statement: 'select 1' },
+  { op: 'scheduled' },
+  { op: 'schedule', settings: null, source: 'malicious' },
+  { op: 'schedule', settings: { day: 'daily', time: '25:00', keep: 1 } },
+  { op: 'storage', settings: {bucket: 'test', endpoint: 'other'} },
+  { op: 'restore', backupId: '../dump', name: 'db', username: 'new', password: 'example-only-12345' },
 ])('rejects unsafe PostgreSQL requests', async (request) => {
   await expect(call({ ...request, serverId, id: serverId }, true, 'postgres')).rejects.toThrow()
   expect(mocks.connect).not.toHaveBeenCalled()

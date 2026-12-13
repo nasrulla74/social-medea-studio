@@ -25,12 +25,12 @@ const slot = z.strictObject({
   day: z.enum(['daily', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']),
   time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
 })
-const scheduleSettings = slot.extend({
+export const scheduleSettings = slot.extend({
   additional: z.array(slot).max(23).optional(),
   keep: z.int().min(1).max(90),
 })
-const bucket = z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/)
-const storage = z.strictObject({
+export const bucket = z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/)
+export const storage = z.strictObject({
   bucket,
   account: z.string().regex(/^[a-f0-9]{32}$/),
   access: z.string().regex(/^[a-zA-Z0-9]{16,64}$/),

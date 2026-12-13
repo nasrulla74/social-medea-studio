@@ -3,11 +3,13 @@
 import base64
 import hashlib
 import hmac
+import json
 import os
 import re
 import secrets
 import signal
 import socket
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -179,7 +181,7 @@ def postgres_handler(w):
             raise
         row["settings"] = settings
 
-    def provision(req):
+    def provision(req, restore=None):
         db = safe(req["name"])
         safe(req["username"])
         env = req["environment"]
@@ -282,6 +284,24 @@ GRANT USAGE, CREATE ON SCHEMA public TO studio_owner;
 COMMIT;""",
             )
             grant(row, dict(req, access="owner"))
+            if restore:
+                with restore.open("rb") as src:
+                    w.docker(
+                        "exec",
+                        "-i",
+                        container(key),
+                        "pg_restore",
+                        "--no-privileges",
+                        "--no-owner",
+                        "--single-transaction",
+                        "--exit-on-error",
+                        "-U",
+                        req["username"],
+                        "-d",
+                        db,
+                        stdin=src,
+                        timeout=5400,
+                    )
             row["state"] = "ready"
             w.atomic(record, row)
             return {"id": key}
@@ -325,17 +345,23 @@ COMMIT;""",
             except (w.Failure, ValueError):
                 row["state"] = "unavailable"
         backups = [
-            {k: info[k] for k in ("id", "created", "size")}
-            for info in (w.read(path) for path in (base / "backups").glob("*.json"))
+            dict(
+                {k: info[k] for k in ("id", "created", "size", "scheduled", "r2") if k in info},
+                local=path.with_suffix(".dump").exists(),
+            )
+            for path in (base / "backups").glob("*.json")
+            for info in [w.read(path)]
         ]
         return dict(
             row,
             size=size,
             sessions=sessions,
+            schedule=w.schedule_info(base.name),
+            r2=w.destination(base.name),
             backups=sorted(backups, key=lambda b: b["created"], reverse=True),
         )
 
-    def dump(base, row):
+    def dump(base, row, scheduled=False):
         folder = base / "backups"
         folder.mkdir(mode=0o700, exist_ok=True)
         w.private(folder)
@@ -364,13 +390,64 @@ COMMIT;""",
                     "id": key,
                     "size": path.stat().st_size,
                     "sha256": w.digest(path),
+                    "scheduled": scheduled,
                     "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                 },
             )
         except Exception:
             path.unlink(missing_ok=True)
             raise
+        if w.destination(base.name):
+            mirror_pg(base, path)
+        if scheduled:
+            keep = w.schedule_info(base.name)["keep"]
+            candidates = [
+                (w.read(p), p)
+                for p in folder.glob("*.json")
+                if p.stem != key and p.with_suffix(".dump").exists()
+            ]
+            older = sorted(
+                [(m["created"], p) for m, p in candidates if m.get("scheduled")], reverse=True
+            )
+            for _, p in older[keep - 1 :]:
+                if w.destination(base.name) and not w.read(p).get("r2"):
+                    continue
+                p.with_suffix(".dump").unlink()
+                if not w.read(p).get("r2"):
+                    p.unlink()
         return {"id": key}
+
+    def remote(base, path):
+        bucket = w.destination(base.name)
+        require(bucket, "Configure Cloudflare R2 first.")
+        conf = w.private(w.R2 / base.name / "rclone.conf")
+        return [
+            "rclone",
+            "--config",
+            str(conf),
+            "--retries",
+            "2",
+        ], "studio:" + bucket + "/studio/postgres/" + base.name + "/" + path.name
+
+    def verify_dump(path, meta):
+        require(
+            w.private(path).stat().st_size == meta["size"] and w.digest(path) == meta["sha256"],
+            "Backup checksum mismatch.",
+        )
+
+    def mirror_pg(base, path):
+        meta = w.read(path.with_suffix(".json"))
+        verify_dump(path, meta)
+        cmd, target = remote(base, path)
+        error = "Local dump retained. R2 upload or verification failed."
+        w.run(
+            [*cmd, "copyto", str(path), target, "--immutable", "--s3-chunk-size", "16M"],
+            error,
+            timeout=5400,
+        )
+        info = json.loads(w.run([*cmd, "lsjson", "--stat", target], error, stdout=None, timeout=90))
+        require(info["Size"] == meta["size"], error)
+        w.atomic(path.with_suffix(".json"), dict(meta, r2=w.destination(base.name)))
 
     def dispatch_pg(req):
         require(os.geteuid() == 0, "PostgreSQL management requires root SSH.")
@@ -391,18 +468,43 @@ COMMIT;""",
         key = w.identifier(req["id"])
         base = PG_ROOT / key
         with w.lock(container(key)):
-            if op == "download":
+            w.private(base)
+            row = w.read(base / "manifest.json")
+            require(row["id"] == key, "Invalid database identity.")
+            if op in ("download", "restore", "mirror"):
                 path = base / "backups" / (w.identifier(req["backupId"]) + ".dump")
                 meta = w.read(path.with_suffix(".json"))
-                require(
-                    meta["id"] == req["backupId"] and w.private(path).stat().st_size == meta["size"],
-                    "Invalid database backup.",
-                )
-                return meta
+                require(meta["id"] == req["backupId"], "Invalid database backup.")
+                if op == "mirror":
+                    mirror_pg(base, path)
+                    return {"id": meta["id"]}
+                if op == "download":
+                    verify_dump(path, meta)
+                    return {k: meta[k] for k in ("id", "created", "size", "sha256")}
+                with tempfile.TemporaryDirectory(dir=base) as tmp:
+                    if not path.exists():
+                        require(
+                            meta.get("r2") and meta["r2"] == w.destination(key),
+                            "Reconnect the original R2 bucket.",
+                        )
+                        cmd, target = remote(base, path)
+                        path = Path(tmp) / path.name
+                        w.run([*cmd, "copyto", target, str(path)], "R2 download failed.", timeout=5400)
+                    verify_dump(path, meta)
+                    with w.lock("studio-create-postgres"):
+                        return provision(
+                            dict(req, version=row["version"], environment="development"), path
+                        )
+            if op == "schedule":
+                w.save_schedule(base, req["settings"], req.get("source"), "postgres")
+                return {"id": key}
+            if op == "storage":
+                w.store_destination(base, req["settings"])
+                return {"id": key}
             row = current(base)
             require(row["state"] == "running", "Database must be running.")
-            if op == "backup":
-                return dump(base, row)
+            if op in ("backup", "scheduled"):
+                return dump(base, row, op == "scheduled")
             if op == "settings":
                 tune(row, req["settings"])
             elif op in ("access", "suspend"):

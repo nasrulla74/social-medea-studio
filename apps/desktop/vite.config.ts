@@ -57,7 +57,7 @@ export default defineConfig(({ command }) => ({
         vite: {
           build: {
             // Keep ssh2 and its optional native modules out of the Vite bundle.
-            rolldownOptions: { external: ['ssh2'] },
+            rolldownOptions: { external: ['ssh2','electron-updater'] },
           },
         },
       },

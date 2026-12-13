@@ -37,6 +37,8 @@ class PostgresTest(unittest.TestCase):
         scope = vars(module)
         scope.update(
             PG_ROOT=self.root,
+            SCHEDULES=self.root / "schedules",
+            R2=self.root / "r2",
             lock=lambda _: contextlib.nullcontext(),
             private=lambda p: p,
             docker=self.command,
@@ -57,6 +59,50 @@ class PostgresTest(unittest.TestCase):
 
     def run_op(self, op, **options):
         return self.worker["dispatch"](dict(op=op, id=self.key, **options))
+
+    def test_scheduled_retention_and_checksum(self):
+        def fake(*args, **kw):
+            if "pg_dump" in args:
+                kw["stdout"].write(b"fixture")
+
+        self.command.side_effect = fake
+        policy = self.worker["SCHEDULES"] / self.key
+        policy.mkdir(parents=True)
+        (policy / "settings.json").write_text('{"keep":1}')
+        manual = self.run_op("backup")["id"]
+        first = self.run_op("scheduled")["id"]
+        latest = self.run_op("scheduled")["id"]
+        folder = self.base / "backups"
+        self.assertTrue((folder / (manual + ".dump")).exists())
+        self.assertFalse((folder / (first + ".dump")).exists())
+        self.assertEqual(self.run_op("download", backupId=latest)["size"], 7)
+        (folder / (latest + ".dump")).write_bytes(b"corrupt")
+        with self.assertRaisesRegex(self.worker["Failure"], "checksum"):
+            self.run_op("restore", backupId=latest)
+
+    def test_r2_retry_and_bucket_identity(self):
+        def fake(*args, **kw):
+            if "pg_dump" in args:
+                kw["stdout"].write(b"fixture")
+
+        self.command.side_effect = fake
+        dest = self.worker["R2"] / self.key
+        dest.mkdir(parents=True)
+        (dest / "destination.json").write_text('{"bucket":"test-bucket"}')
+        run = self.worker["run"] = Mock(return_value='{"Size":1}')
+        with self.assertRaises(self.worker["Failure"]):
+            self.run_op("backup")
+        path = next((self.base / "backups").glob("*.dump"))
+        run.return_value = '{"Size":7}'
+        self.run_op("mirror", backupId=path.stem)
+        self.assertIn(
+            "studio:test-bucket/studio/postgres/" + self.key + "/" + path.name, run.call_args.args[0]
+        )
+        self.assertEqual(json.loads(path.with_suffix(".json").read_text())["r2"], "test-bucket")
+        path.unlink()
+        (dest / "destination.json").write_text('{"bucket":"other-bucket"}')
+        with self.assertRaisesRegex(self.worker["Failure"], "original R2"):
+            self.run_op("restore", backupId=path.stem)
 
     def test_managed_access(self):
         password = "private-example-123"

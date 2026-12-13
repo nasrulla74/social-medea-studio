@@ -1,3 +1,4 @@
+import { AccountController, WorkspaceAdminController } from './account.controller'
 import { Module, Global } from '@nestjs/common'
 import { JwtModule } from '@nestjs/jwt'
 
@@ -33,7 +34,7 @@ import {
     }),
   ],
 
-  controllers: [AuthController],
+  controllers: [AuthController, AccountController, WorkspaceAdminController],
 
   providers: [
     AuthService,

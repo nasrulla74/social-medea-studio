@@ -67,7 +67,7 @@ export function PostgresPanel({ workspaceId, server }: { workspaceId: string; se
         setMessage('Canceled.')
         return
       }
-      if (['create', 'settings', 'access', 'suspend'].includes(result.data.op)) open(null)
+      if (['restore', 'create', 'settings', 'access', 'suspend'].includes(result.data.op)) open(null)
       setMessage('PostgreSQL operation completed.')
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Database operation failed.')
@@ -350,16 +350,7 @@ export function PostgresPanel({ workspaceId, server }: { workspaceId: string; se
                   <p>
                     Custom format for pg_restore. Includes data and schema. Roles are managed separately.
                   </p>
-                  {db.backups.map((b) => (
-                    <div key={b.id} className="flex items-center justify-between border-t pt-2">
-                      {new Date(b.created).toLocaleString()} · {size(b.size)}
-                      <IconButton
-                        icon={Download}
-                        label="Download dump"
-                        onClick={() => run({ op: 'download', id: db.id, backupId: b.id })}
-                      />
-                    </div>
-                  ))}
+                  <BackupManager key={JSON.stringify([db.id, db.schedule, db.r2])} db={db} run={run} />
                 </>
               ) : (
                 panel.kind !== 'connect' && (
@@ -398,6 +389,209 @@ function Connect({ db, server }: { db: Db; server: ManagedServer }) {
           .map((u) => u.username)
           .join(', ') || 'None'}
       </p>
+    </>
+  )
+}
+
+function BackupManager({ db, run }: { db: Db; run: (data: Record<string, unknown>) => Promise<void> }) {
+  const { id, schedule } = db
+  const [selected, setSelected] = useState('')
+  const [slots, setSlots] = useState(
+    [schedule, ...(schedule?.additional ?? [])].map((s) => ({
+      day: s?.day ?? 'daily',
+      time: s?.time ?? '02:00',
+    })),
+  )
+  const [keep, setKeep] = useState(schedule?.keep ?? 7)
+  const send = (op: string, settings: unknown) => run({ id, op, settings })
+  return (
+    <>
+      <details className="space-y-2 border-t pt-2">
+        <summary className="cursor-pointer font-medium">
+          Schedule · {schedule ? slots.length + ' times (UTC)' : 'Off'}
+        </summary>
+        {schedule?.last && (
+          <p>
+            Last run · {schedule.last.state} · {schedule.last.at}
+          </p>
+        )}
+        {slots.map((s, i) => (
+          <div className="flex gap-1" key={i}>
+            <select
+              aria-label="Day"
+              className={field}
+              value={s.day}
+              onChange={(e) =>
+                setSlots(
+                  slots.map((v, j) => (i === j ? { ...v, day: e.target.value as typeof s.day } : v)),
+                )
+              }
+            >
+              {['daily', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => (
+                <option key={day}>{day}</option>
+              ))}
+            </select>
+            <input
+              type="time"
+              aria-label="UTC time"
+              className={field}
+              value={s.time}
+              onChange={(e) =>
+                setSlots(slots.map((v, j) => (i === j ? { ...v, time: e.target.value } : v)))
+              }
+            />
+            <IconButton
+              icon={X}
+              label="Remove time"
+              disabled={slots.length === 1}
+              onClick={() => setSlots(slots.filter((_, j) => j !== i))}
+            />
+          </div>
+        ))}
+        <Button
+          size="sm"
+          variant="outline"
+          type="button"
+          disabled={slots.length >= 24}
+          onClick={() => setSlots([...slots, { day: 'daily', time: '12:00' }])}
+        >
+          Add time
+        </Button>
+        <label className="block">
+          Scheduled dumps to keep locally (1–90)
+          <input
+            className={field}
+            type="number"
+            min={1}
+            max={90}
+            value={keep}
+            onChange={(e) => setKeep(Number(e.target.value))}
+          />
+        </label>
+        <p>
+          Requires systemd. Older scheduled dumps rotate after a successful run. Manual and R2 copies are
+          retained.
+        </p>
+        <Button
+          size="sm"
+          type="button"
+          onClick={() => send('schedule', { ...slots[0], additional: slots.slice(1), keep })}
+        >
+          Save schedule
+        </Button>
+        {schedule && (
+          <Button size="sm" type="button" variant="outline" onClick={() => send('schedule', null)}>
+            Disable
+          </Button>
+        )}
+      </details>
+      <details className="space-y-2 border-t pt-2">
+        <summary className="cursor-pointer font-medium">Cloudflare R2 · {db.r2 ?? 'Off'}</summary>
+        <p>
+          Requires rclone and a private bucket. Future dumps contain sensitive data. Restrict this token
+          to the bucket.
+        </p>
+        {['account', 'bucket', 'access', 'secret'].map((k, i) => (
+          <label key={k} className="block">
+            {['Account ID', 'Bucket', 'Access key ID', 'Secret access key'][i]}
+            <input className={field} type={i >= 2 ? 'password' : 'text'} autoComplete="off" name={k} />
+          </label>
+        ))}
+        <Button
+          size="sm"
+          type="button"
+          onClick={(e) => {
+            const form = e.currentTarget.form!
+            const f = new FormData(form)
+            void send(
+              'storage',
+              Object.fromEntries(['account', 'bucket', 'access', 'secret'].map((k) => [k, f.get(k)])),
+            )
+            form.reset()
+          }}
+        >
+          Connect R2
+        </Button>
+        {db.r2 && (
+          <Button type="button" variant="outline" size="sm" onClick={() => send('storage', null)}>
+            Disconnect
+          </Button>
+        )}
+      </details>
+      {db.backups.map((b) => (
+        <div key={b.id} className="space-y-1 border-t pt-2">
+          <p>
+            {new Date(b.created).toLocaleString()} · {size(b.size)}
+          </p>
+          <p>
+            {b.scheduled ? 'Scheduled' : 'Manual'} {b.local !== false && ' · Local'}{' '}
+            {b.r2 && ' · R2 ' + b.r2}
+          </p>
+          <div className="flex gap-1">
+            {b.local !== false && (
+              <IconButton
+                icon={Download}
+                label="Download dump"
+                onClick={() => run({ op: 'download', id, backupId: b.id })}
+              />
+            )}
+            {db.r2 && db.r2 !== b.r2 && b.local !== false && (
+              <Button
+                size="sm"
+                variant="outline"
+                type="button"
+                onClick={() => run({ op: 'mirror', id, backupId: b.id })}
+              >
+                Copy to R2
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              type="button"
+              onClick={() => setSelected(selected === b.id ? '' : b.id)}
+            >
+              Restore copy
+            </Button>
+          </div>
+          {selected === b.id && (
+            <>
+              <p>
+                Creates a separate development database. Use only trusted dumps. Roles and grants are
+                excluded.
+              </p>
+              {['name', 'username', 'password'].map((k, i) => (
+                <label key={k} className="block">
+                  {['New database name', 'New owner login', 'New password (16+ characters)'][i]}
+                  <input
+                    className={field}
+                    type={i === 2 ? 'password' : 'text'}
+                    autoComplete="off"
+                    name={k}
+                  />
+                </label>
+              ))}
+              <Button
+                size="sm"
+                type="button"
+                onClick={(e) => {
+                  const f = new FormData(e.currentTarget.form!)
+                  void run({
+                    id,
+                    op: 'restore',
+                    backupId: b.id,
+                    name: f.get('name'),
+                    username: f.get('username'),
+                    password: f.get('password'),
+                  })
+                }}
+              >
+                Restore to new database
+              </Button>
+            </>
+          )}
+        </div>
+      ))}
     </>
   )
 }

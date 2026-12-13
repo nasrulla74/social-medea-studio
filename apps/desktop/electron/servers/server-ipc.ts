@@ -5,8 +5,8 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import type { ManagedServer, ServerDraft, ServerMetrics, ServerProbe } from '../../src/features/servers/types'
-import { getServerManagementScope } from '../auth/session-manager'
-import { transferServers } from './server-vault'
+import { getServerManagementScope, registerSessionReset } from '../auth/session-manager'
+import { transferServers, stopSync } from './server-vault'
 import { pgRequest } from '../../src/features/servers/postgres'
 import { choosePg, runPg } from './postgres'
 import type { z } from 'zod'
@@ -212,6 +212,7 @@ export function registerManagedServerIPC(isTrustedSender: TrustedSender): void {
     })
   }
 
+  registerSessionReset(stopSync)
   register('vault', async (workspaceId,raw) => {
     if(typeof workspaceId!=='string')throw new Error('Invalid workspace.')
     const scope=await getScope(workspaceId)

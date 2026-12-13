@@ -15,6 +15,7 @@ import type {
 
 import {
   businessRequest,
+  accountRequest,
   configureServer,
   selectWorkspace,
   login,
@@ -38,6 +39,11 @@ export function registerAuthIPC(
       throw new Error('Unauthorized IPC sender.')
     }
   }
+
+  ipcMain.handle('auth:account', (event, input: unknown) => {
+    authorize(event)
+    return accountRequest(input)
+  })
 
   ipcMain.handle(
     'auth:login',

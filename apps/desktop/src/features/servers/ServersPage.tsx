@@ -43,6 +43,28 @@ function WorkspaceServers({workspaceId}:{workspaceId:string}) {
   const [search,setSearch] = useState('')
   const [message,setMessage] = useState('')
   const [error,setError] = useState(window.desktopManagedServers ? '' : 'Server management is available in Electron desktop only.')
+  const [sync,setSync]=useState('')
+  useEffect(()=>{
+    const b=window.desktopManagedServers
+    if(!b?.vault)return
+    let alive=true
+    let last=''
+    async function status(){
+      try{
+        const next=await b?.vault(workspaceId,{action:'status',passphrase:''})
+        if(!alive||next===last)return
+        last=next??''
+        setSync(last)
+        if(next?.startsWith('Synced') && b) {
+          const data=await b.list(workspaceId)
+          if(alive)setServers(data)
+        }
+      }catch{if(alive&&last)setSync('Check sync connection.')}
+    }
+    void status()
+    const timer=setInterval(()=>void status(),30000)
+    return ()=>{alive=false;clearInterval(timer)}
+  },[workspaceId])
   const [observed,setObserved] = useState('')
   const [probed,setProbed] = useState(false)
   const [selectedId,setSelectedId] = useState<string|null>(null)
@@ -162,9 +184,12 @@ function WorkspaceServers({workspaceId}:{workspaceId:string}) {
     <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-border pb-2">
       <span className="text-muted-foreground">{servers.length} saved server{servers.length===1?'':'s'} · Encrypted on this device</span>
       <div className="flex-1"/>
+      {sync&&<span role="status">{sync}</span>}
       <ServerVault busy={busy} onTransfer={(action,passphrase)=>void run(async()=>{
         const b=await bridge()
-        setMessage(await b.vault(workspaceId,{action,passphrase}))
+        const note=await b.vault(workspaceId,{action,passphrase})
+        if(action==='sync'||action==='stop')setSync(action==='stop'?'':note)
+        setMessage(note)
         await refresh()
       })}/>
       <input aria-label="Search servers"  className={`${fieldClass} max-w-[200px]`} placeholder="Search servers" value={search} onChange={e=>setSearch(e.target.value)}/>

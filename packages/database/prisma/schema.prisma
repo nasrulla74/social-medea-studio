@@ -20,6 +20,7 @@ enum WorkspaceRole {
 }
 
 model Workspace {
+  invitations WorkspaceInvite[]
   id           String   @id @default(uuid())
   name         String
   slug         String   @unique
@@ -42,6 +43,7 @@ model Workspace {
 }
 
 model User {
+  recoveryHash String?
   id           String   @id @default(uuid())
   name         String
   email        String   @unique
@@ -631,4 +633,16 @@ model ServerVault {
 
   @@id([workspaceId, userId])
   @@map("server_vaults")
+}
+
+model WorkspaceInvite {
+  id String @id @default(uuid())
+  workspaceId String
+  email String
+  role WorkspaceRole
+  tokenHash String @unique
+  expiresAt DateTime
+  workspace Workspace @relation(fields: [workspaceId],references:[id],onDelete:Cascade)
+  @@unique([workspaceId,email])
+  @@map("workspace_invites")
 }

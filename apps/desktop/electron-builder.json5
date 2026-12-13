@@ -6,6 +6,9 @@
   executableName: 'social-medea-studio',
 
   asar: true,
+  // ssh2 supports pure JS. Its optional cpu-features build requires a separate native toolchain.
+  npmRebuild: false,
+  publish: [{ provider: 'github', owner: 'nasrulla74', repo: 'social-medea-studio' }],
 
   directories: {
     output: 'release/${version}',

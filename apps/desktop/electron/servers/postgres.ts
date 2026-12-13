@@ -14,6 +14,10 @@ const messages = {
   suspend: 'Disable login and terminate active sessions',
   access:
     'Update database access and disconnect sessions. Downgrading an owner transfers owned objects to the shared database owner. Continue',
+  restore: 'Restore a trusted dump to a new private development database with all its sensitive data',
+  schedule: 'Change scheduled backups and local scheduled dump retention',
+  storage: 'Change Cloudflare R2 storage for sensitive database dumps',
+  mirror: 'Upload this dump to the configured R2 bucket',
   backup: 'Create a private PostgreSQL dump on this server',
 }
 export async function choosePg(request: PgRequest, host: string) {
@@ -36,6 +40,9 @@ export async function choosePg(request: PgRequest, host: string) {
         : request.id,
       'username' in request && request.username,
       request.op === 'access' && request.access,
+      request.op === 'restore' && request.name + ' · ' + request.backupId,
+      request.op === 'schedule' && JSON.stringify(request.settings),
+      request.op === 'storage' && (request.settings?.bucket ?? 'Disconnect R2'),
       request.op === 'settings' && JSON.stringify(request.settings),
     ]
       .filter(Boolean)
@@ -54,7 +61,11 @@ export async function runPg(
   authorize: () => Promise<void>,
 ): Promise<PgResult> {
   await authorize()
-  const response = await execute(client, request, program)
+  const response = await execute(
+    client,
+    request.op === 'schedule' && request.settings ? { ...request, source: program } : request,
+    program,
+  )
   if (request.op === 'list') return { databases: databases.parse(response) }
   if (request.op === 'download') {
     const meta = z
