@@ -12,7 +12,9 @@ The managed API migration adds `odoo_connections`, `accounting_workflows` and `w
 
 ## Run and review
 
-In **Configuration**, choose a vision-capable model. Edit **Extraction prompt** and **Output format** separately. Keep the field labels and use one repeatable Product block. Enter fixed values after the labels. Choose **Use mapped defaults** to rebuild the format from the selected company, account, journal and payment settings.
+In **AI Agents → AI Connections**, edit a connection to load the provider’s model list. For a new or replacement key, enter the key and click **Load models**. Filter the list and choose the model, or enter its exact ID if the provider omits an alias. Save, then click the plug icon. Confirm to send a synthetic image for a small, potentially billable test. A listed model may lack image support or require additional permissions. The test checks image input and text output with the saved model and key. It never sends a receipt.
+
+In **Configuration**, choose the tested connection. Edit **Extraction prompt** and **Output format** separately. Keep the field labels and use one repeatable Product block. Enter fixed values after the labels. Choose **Use mapped defaults** to rebuild the format from the selected company, account, journal and payment settings.
 
 For the H. Buchaa example, select **Customer invoice**, then **Use H. Buchaa preset**. Check that the selected company has the named sales journal, income account, Bank journal and inbound Manual Payment method. Verify the product exists with the exact name. The preset fills configuration choices only where a unique match exists. Save the workflow after checking the selections.
 

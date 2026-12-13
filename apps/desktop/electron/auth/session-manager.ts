@@ -508,6 +508,7 @@ function validateBusinessRequest(
     POST: [
       '/ai-connections',
       '/ai-agents',
+      '/ai-connections/models',
       `/ai-connections/${id}/test`,
       '/clients',
       `${client}/restore`,
@@ -612,7 +613,7 @@ function authenticatedRequest(input: DesktopBusinessRequest, vault:boolean): Pro
           credentials: 'omit',
           redirect: 'error',
           cache: 'no-store',
-          signal: AbortSignal.timeout(input.path === '/workflows' ? 180000 : 15000),
+          signal: AbortSignal.timeout(input.path === '/workflows' ? 180000 : input.path.startsWith('/ai-connections/') ? 50000 : 15000),
           ...(input.method !== 'GET'
             ? { body: JSON.stringify(input.body ?? {}) }
             : {}),
