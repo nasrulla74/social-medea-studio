@@ -59,6 +59,7 @@ model User {
 }
 
 model WorkspaceMembership {
+  serverVault ServerVault?
   workspaceId String
   userId      String
   role        WorkspaceRole @default(member)
@@ -618,4 +619,16 @@ model AiAgent {
   @@unique([workspaceId, id])
   @@index([workspaceId, connectionId])
   @@map("ai_agents")
+}
+
+model ServerVault {
+  workspaceId String
+  userId      String
+  ciphertext  String @db.Text
+  revision    Int @default(1)
+  updatedAt   DateTime @updatedAt
+  membership WorkspaceMembership @relation(fields: [workspaceId, userId], references: [workspaceId, userId], onDelete: Cascade)
+
+  @@id([workspaceId, userId])
+  @@map("server_vaults")
 }

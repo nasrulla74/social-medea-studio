@@ -63,6 +63,7 @@ contextBridge.exposeInMainWorld(
 import type { DesktopManagedServersBridge } from '../src/features/servers/types'
 
 const managedServers: DesktopManagedServersBridge = {
+  vault: (workspaceId, request) => ipcRenderer.invoke('managed-servers:vault', workspaceId, request),
   postgres: (workspaceId, request) => ipcRenderer.invoke('managed-servers:postgres', workspaceId, request),
   odoo: (workspaceId, request) => ipcRenderer.invoke('managed-servers:odoo', workspaceId, request),
   docker: (workspaceId, request) => ipcRenderer.invoke('managed-servers:docker', workspaceId, request),

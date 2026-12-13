@@ -514,10 +514,18 @@ function validateBusinessRequest(
 export function businessRequest(
   input: DesktopBusinessRequest
 ): Promise<DesktopBusinessResponse> {
+  return authenticatedRequest(input,false)
+}
+
+export function serverVaultRequest(workspaceId:string,body?:{revision:number;ciphertext:string}){
+  return authenticatedRequest({workspaceId,method:body?'POST':'GET',path:'/server-vault',body},true)
+}
+
+function authenticatedRequest(input: DesktopBusinessRequest, vault:boolean): Promise<DesktopBusinessResponse> {
   const revision = sessionRevision
 
   return serialize(async () => {
-    validateBusinessRequest(input)
+    if (!vault) validateBusinessRequest(input)
 
     if (revision !== sessionRevision) {
       return {

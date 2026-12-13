@@ -79,7 +79,7 @@ export async function getServerURL(): Promise<string> {
     return normalizeServerURL(config.baseURL)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return app.isPackaged ? '' : DEFAULT_URL
+      return app.isPackaged ? 'https://api.appeul.com/api/v1' : DEFAULT_URL
     }
 
     throw Object.assign(new Error('Invalid server configuration. Configure the server again.'), { cause: error })

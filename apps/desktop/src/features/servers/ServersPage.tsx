@@ -3,6 +3,7 @@ import {
   Plus, RefreshCw, Pencil, Trash2, Activity, X, KeyRound,
   ShieldCheck, ShieldAlert, ServerCog, Wifi, Container, Boxes, Database,
 } from 'lucide-react'
+import { ServerVault } from './ServerVault'
 import { PostgresPanel } from './PostgresPanel'
 import { OdooPanel } from './OdooPanel'
 import { DockerPanel } from './DockerPanel'
@@ -158,10 +159,15 @@ function WorkspaceServers({workspaceId}:{workspaceId:string}) {
   const rows=servers.filter(s=>`${s.name} ${s.host} ${s.username}`.toLowerCase().includes(search.toLowerCase()))
   return <PageContainer className="gap-3 text-[12px]">
     <PageHeader title="Servers" description="SSH connections, resource monitoring, Docker, Odoo and PostgreSQL management."/>
-    <div className="flex min-w-0 items-center gap-2 border-b border-border pb-2">
-      <span className="text-muted-foreground">{servers.length} saved server{servers.length===1?'':'s'} · Device-only encrypted storage</span>
+    <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-border pb-2">
+      <span className="text-muted-foreground">{servers.length} saved server{servers.length===1?'':'s'} · Encrypted on this device</span>
       <div className="flex-1"/>
-      <input aria-label="Search servers" className={`${fieldClass} max-w-[200px]`} placeholder="Search servers" value={search} onChange={e=>setSearch(e.target.value)}/>
+      <ServerVault busy={busy} onTransfer={(action,passphrase)=>void run(async()=>{
+        const b=await bridge()
+        setMessage(await b.vault(workspaceId,{action,passphrase}))
+        await refresh()
+      })}/>
+      <input aria-label="Search servers"  className={`${fieldClass} max-w-[200px]`} placeholder="Search servers" value={search} onChange={e=>setSearch(e.target.value)}/>
       <IconButton icon={RefreshCw} label="Reload servers" disabled={busy} onClick={()=>void run(refresh)}/>
       <IconButton icon={Plus} label="Add server" disabled={busy} onClick={()=>edit()}/>
     </div>

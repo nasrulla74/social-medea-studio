@@ -1,0 +1,41 @@
+name: social-medea-production
+services:
+  api:
+    image: ${API_IMAGE:?}
+    restart: unless-stopped
+    init: true
+    env_file: runtime.env
+    environment:
+      NODE_ENV: production
+      HOST: 127.0.0.1
+      PORT: 3001
+      ENABLE_DEVELOPMENT_API: "false"
+      TRUSTED_PROXY_NETWORKS: "loopback"
+    networks: [database]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports:
+      - "80:80"
+      - "443:443"
+  https:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    network_mode: service:api
+    depends_on:
+      api:
+        condition: service_healthy
+        restart: true
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?}
+    command: ["caddy", "reverse-proxy", "--from", "${API_DOMAIN:?}", "--to", "127.0.0.1:3001"]
+    volumes:
+      - certificates:/data
+      - config:/config
+    security_opt: [no-new-privileges:true]
+networks:
+  database:
+    external: true
+    name: ${DB_NETWORK:?}
+volumes:
+  certificates:
+  config:
