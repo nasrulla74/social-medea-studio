@@ -43,9 +43,34 @@ def check(condition, message):
 
 
 def command(*args, capture=False, **opts):
-    result = subprocess.run(args, check=True, stdout=subprocess.PIPE if capture else None, **opts)
+    if capture:
+        if "stdout" in opts:
+            raise ValueError("Choose either captured output or a destination stream.")
+        opts["stdout"] = subprocess.PIPE
+    result = subprocess.run(args, check=True, **opts)
     if capture:
         return result.stdout.decode().strip()
+
+
+def backup_database(container, name):
+    backups = HOME / "backups"
+    backups.mkdir(mode=0o700, exist_ok=True)
+    snapshot = backups / (str(uuid.uuid4()) + ".dump")
+    with tempfile.NamedTemporaryFile(dir=backups, suffix=".part") as output:
+        command("docker", "exec", container, "pg_dump", "-U", "postgres", "-Fc", name, stdout=output)
+        output.seek(0)
+        command(
+            "docker",
+            "exec",
+            "-i",
+            container,
+            "pg_restore",
+            "--list",
+            stdin=output,
+            stdout=subprocess.DEVNULL,
+        )
+        os.link(output.name, snapshot)
+    return snapshot
 
 
 def write(path, value):
@@ -169,13 +194,7 @@ def install(domain, mode):
             "docker", "build", "-t", image, "-f", "infrastructure/managed/Dockerfile", "-", stdin=stream
         )
     command("docker", "pull", "caddy:2-alpine")
-    backups = HOME / "backups"
-    backups.mkdir(mode=0o700, exist_ok=True)
-    snapshot = backups / (str(uuid.uuid4()) + ".dump")
-    with snapshot.open("xb") as output:
-        command("docker", "exec", container, "pg_dump", "-U", "postgres", "-Fc", name, stdout=output)
-    with snapshot.open("rb") as stream:
-        command("docker", "exec", "-i", container, "pg_restore", "--list", stdin=stream, capture=True)
+    snapshot = backup_database(container, name)
     print("Pre-deployment database backup", snapshot)
     if not previous:
         previous = {
