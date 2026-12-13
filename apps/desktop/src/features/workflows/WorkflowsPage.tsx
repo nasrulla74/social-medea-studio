@@ -1,3 +1,4 @@
+import { accountingFormat, accountingPrompt, buchaaFormat } from '@social-medea/shared-types'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Archive, Copy, History, Play, Plus, RefreshCw, Settings2, Undo2, X } from 'lucide-react'
@@ -321,7 +322,11 @@ function Editor({
 }) {
   const [c, set] = useState<WorkflowConfig>(
     initial
-      ? { ...initial.config, name: initial.config.name + (copy ? ' copy' : '') }
+      ? {
+          ...initial.config,
+          prompt: initial.config.prompt || accountingPrompt,
+          name: initial.config.name + (copy ? ' copy' : ''),
+        }
       : {
           name: '',
           category: 'Accounting',
@@ -334,7 +339,7 @@ function Editor({
           paymentJournal: null,
           method: null,
           aiId: null,
-          prompt: '',
+          prompt: accountingPrompt,
           attach: true,
         },
   )
@@ -365,6 +370,30 @@ function Editor({
   const sale = c.kind.startsWith('out_')
   const banks = cat?.journals.filter((j) => ['bank', 'cash'].includes(j.type)) ?? []
   const bank = banks.find((j) => j.id === c.paymentJournal)
+  const defaults = accountingFormat(c.kind, {
+    currency: cat?.currency.name,
+    account: (sale ? cat?.income : cat?.expense)?.find((a) => a.id === c.account)?.name,
+    journal: cat?.journals.find((j) => j.id === c.journal)?.name,
+    bank: bank?.name,
+    method: bank && [...bank.inbound, ...bank.outbound].find((m) => m.id === c.method)?.name,
+    partner: partner?.name,
+  })
+  function loadBuchaa() {
+    const find = <T extends Choice,>(rows: T[], name: string) => {
+      const matches = rows.filter((r) => r.name.toLowerCase() === name.toLowerCase())
+      return matches.length === 1 ? matches[0] : undefined
+    }
+    const payment = find(banks, 'Bank')
+    change({
+      prompt: accountingPrompt,
+      outputFormat: buchaaFormat,
+      journal: find(cat?.journals.filter((j) => j.type === 'sale') ?? [], 'H. Buchaa Sales')?.id ?? 0,
+      account: find(cat?.income ?? [], '460003 H. Buchaa - Income')?.id ?? 0,
+      paymentJournal: payment?.id ?? null,
+      method: find(payment?.inbound ?? [], 'Manual Payment')?.id ?? null,
+    })
+  }
+
   return (
     <form
       onSubmit={(e) => {
@@ -373,7 +402,11 @@ function Editor({
           save({
             op: 'save',
             connectionRevision: p.revision,
-            config: c,
+            config: {
+              ...c,
+              prompt: c.prompt.trim() || accountingPrompt,
+              outputFormat: c.outputFormat ?? defaults,
+            },
             ...(initial && !copy ? { id: initial.id, revision: initial.revision } : {}),
           })
       }}
@@ -501,17 +534,52 @@ function Editor({
                 ))}
               </select>
             </label>
-            {c.aiId && (
-              <label>
-                Extraction instructions
-                <textarea
-                  rows={3}
-                  maxLength={4000}
-                  className={field + ' h-auto py-2'}
-                  value={c.prompt}
-                  onChange={(e) => change({ prompt: e.target.value })}
-                />
-              </label>
+            <label>
+              Extraction prompt
+              <textarea
+                rows={12}
+                maxLength={4000}
+                className="mt-1 w-full rounded border bg-background p-2 text-xs"
+                value={c.prompt}
+                placeholder={accountingPrompt}
+                onChange={(e) => change({ prompt: e.target.value })}
+              />
+            </label>
+            <label>
+              Output format
+              <textarea
+                rows={20}
+                maxLength={6000}
+                required
+                spellCheck={false}
+                className="mt-1 w-full rounded border bg-background p-2 font-mono text-xs"
+                value={c.outputFormat ?? defaults}
+                onChange={(e) => change({ outputFormat: e.target.value })}
+              />
+            </label>
+            <p className="text-muted-foreground">
+              Keep the field labels. Enter fixed values after them. Leave values blank for extraction.
+              The Product block repeats for each line.
+            </p>
+            <div className="flex gap-1 flex-wrap">
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={() => change({ outputFormat: undefined })}
+              >
+                Use mapped defaults
+              </Button>
+              {c.kind === 'out_invoice' && (
+                <Button type="button" size="xs" variant="outline" onClick={loadBuchaa}>
+                  Use H. Buchaa preset
+                </Button>
+              )}
+            </div>
+            {c.outputFormat === buchaaFormat && (!c.method || !c.account || !c.journal) && (
+              <p role="alert">
+                Select the matching Odoo account, sales journal and bank method above for Post + payment.
+              </p>
             )}
             <label>
               <input

@@ -1,24 +1,15 @@
+import { accountingFormat } from '@social-medea/shared-types'
+import { readReview, counterparty } from './review'
 import { readSource } from './source'
 import { useEffect, useRef, useState } from 'react'
 import { ImagePlus, Sparkles, Send, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/common/IconButton'
-import type { Choice, Workflow, Review, SourceFile } from '@social-medea/shared-types'
+import type { Choice, Workflow, SourceFile } from '@social-medea/shared-types'
 import { Partner } from './Fields'
-import { failure, field, kinds, pair, request, stack, useOptions, type Inventory } from './api'
+import { failure, field, kinds, link, pair, request, stack, useOptions, type Inventory } from './api'
 
 type Slot = 'bill' | 'slip'
-const empty: Review = {
-  partner: '',
-  reference: '',
-  date: '',
-  due: '',
-  description: '',
-  currency: '',
-  total: '',
-  paymentDate: '',
-  paymentAmount: '',
-}
 export function Runner({
   workspace,
   workflow: w,
@@ -39,7 +30,20 @@ export function Runner({
   const [partner, setPartner] = useState<Choice | null>(
     c.partner ? { id: c.partner, name: w.partnerName } : null,
   )
-  const [review, setReview] = useState(empty)
+  const template =
+    c.outputFormat ??
+    accountingFormat(c.kind, {
+      currency: cat?.currency.name,
+      account: w.accountName,
+      journal: w.journalName,
+      bank: bank?.name,
+      method: method?.name,
+      partner: w.partnerName,
+    })
+  const [review, setReview] = useState<string>()
+  const [extracted, setExtracted] = useState(false)
+  const output = review ?? template
+  const hint = counterparty(output)
   const [source, setSource] = useState<Record<Slot, SourceFile | null>>({ bill: null, slip: null })
   const [slot, setSlot] = useState<Slot>('bill')
   const [text, setText] = useState(''),
@@ -69,7 +73,9 @@ export function Runner({
   function load(file: File, target: Slot) {
     void work('Reading…', async () => {
       const image = await readSource(file)
-      setSource((old) => ({ ...old, [target]: image }))
+      const next = { ...source, [target]: image }
+      setSource(next)
+      if (ai) await extract(next)
     })
   }
   useEffect(() => {
@@ -100,7 +106,8 @@ export function Runner({
   )
   const note = attach.text ? text : ''
   function reset() {
-    setReview(empty)
+    setReview(undefined)
+    setExtracted(false)
     setSource({ bill: null, slip: null })
     setText('')
     setSlot('bill')
@@ -108,53 +115,48 @@ export function Runner({
     setWarning('')
     setPartner(c.partner ? { id: c.partner, name: w.partnerName } : null)
   }
-  function extract() {
-    void work('Extracting…', async () => {
-      const data = await request<Review>(workspace, { ...identity, op: 'extract', text, ...source })
-      setReview(data)
-      setPartner(null)
-      setWarning('Review extracted values and confirm the Odoo partner before posting.')
+  const parsed = readReview(output, pay, cat?.currency.name ?? '', cat?.rounding ?? 0.01)
+  async function extract(images: typeof source) {
+    if (!p) return
+    setJob('Extracting…')
+    setReview(undefined)
+    setPartner(null)
+    setExtracted(false)
+    const data = await request<{ formatted: string }>(workspace, {
+      ...identity,
+      op: 'extract',
+      text,
+      ...images,
     })
+    if (!data.formatted) throw Error('Update the API to use formatted extraction.')
+    setReview(data.formatted)
+    setExtracted(true)
+    const name = counterparty(data.formatted)
+    if (name && name.length <= 120) {
+      const rows = await request<Choice[]>(workspace, {
+        op: 'partners',
+        ...link(p),
+        company: c.company,
+        query: name,
+      })
+      const matches = rows.filter((r) => r.name.toLowerCase() === name.toLowerCase())
+      if (matches.length === 1 && rows.length < 40) setPartner(matches[0])
+    }
   }
   function submit() {
-    if (!partner || !cat) return
+    if (!partner || !cat || !parsed.data) return
+    const payload = parsed.data
     void work('Posting…', async () => {
       const result = await request<{ message: string; moveId: number }>(workspace, {
         ...identity,
         op: 'post',
         partner: partner.id,
-        reference: review.reference,
-        date: review.date,
-        due: review.due || null,
-        description: review.description,
-        total: Number(review.total),
-        currency: review.currency || cat.currency.name,
+        ...payload,
         files,
         note,
-        payment: pay
-          ? { date: review.paymentDate, amount: Number(review.paymentAmount || review.total) }
-          : null,
       })
       setDone('Posted #' + result.moveId + ' · ' + result.message)
     })
-  }
-  function input(key: keyof Review, label: string, type = 'text', required = true) {
-    return (
-      <label>
-        {label}
-        <input
-          className={field}
-          type={type}
-          required={required}
-          maxLength={key === 'description' ? 1000 : 160}
-          min={type === 'number' ? '0.000001' : undefined}
-          step={type === 'number' ? 'any' : undefined}
-          placeholder={key === 'paymentAmount' ? review.total : ''}
-          value={review[key]}
-          onChange={(e) => setReview({ ...review, [key]: e.target.value })}
-        />
-      </label>
-    )
   }
   return (
     <form onSubmit={(e) => e.preventDefault()} className={stack}>
@@ -185,6 +187,12 @@ export function Runner({
         </>
       ) : (
         <fieldset className={stack} disabled={!!job}>
+          {ai && (
+            <p className="text-muted-foreground">
+              Adding an image automatically sends both current images and source text to {ai.provider} ·{' '}
+              {ai.model}. Extraction replaces review edits. Attachment choices apply only to Odoo.
+            </p>
+          )}
           <div className={pair}>
             {(['bill', 'slip'] as const).map((key) => (
               <Button
@@ -274,50 +282,76 @@ export function Runner({
           )}
           {ai ? (
             <>
-              <p className="text-muted-foreground">
-                Extract sends both images and text to {ai.provider} · {ai.model} and replaces review
-                fields. Attachment choices only affect Odoo.
-              </p>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 disabled={!source.bill && !source.slip && !text.trim()}
-                onClick={extract}
+                onClick={() => void work('Extracting…', () => extract(source))}
               >
                 <Sparkles />
-                Extract details
+                {job === 'Extracting…' ? job : extracted ? 'Extract again' : 'Extract details'}
               </Button>
             </>
           ) : (
             <p>Manual entry · Select an AI connection in Configuration to extract receipts.</p>
           )}
-          <h3 className="border-t pt-3 font-medium">Review document</h3>
-          {review.partner && <p>Extracted partner · {review.partner}</p>}
+          <div className="flex items-center justify-between border-t pt-2">
+            <strong>Extracted data</strong>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={() =>
+                void navigator.clipboard
+                  .writeText(output)
+                  .catch(() => setWarning('Select the text and press Ctrl+C.'))
+              }
+            >
+              Copy
+            </Button>
+          </div>
+          <textarea
+            aria-label="Extracted data"
+            spellCheck={false}
+            rows={21}
+            maxLength={20000}
+            className="rounded-md border bg-background p-2 font-mono text-xs leading-relaxed"
+            value={output}
+            onChange={(e) => {
+              if (counterparty(e.target.value) !== hint) setPartner(null)
+              setReview(e.target.value)
+              setWarning('')
+            }}
+          />
+          {job ? (
+            <p role="status">{job}</p>
+          ) : (
+            <p role="status" className={parsed.error ? 'text-muted-foreground' : 'text-emerald-600'}>
+              {parsed.error ||
+                (!partner
+                  ? 'Confirm the Odoo partner.'
+                  : 'Required fields present · Verify before posting.')}
+            </p>
+          )}
           <Partner
-            key={review.partner}
             workspace={workspace}
             p={p}
             company={c.company}
-            hint={review.partner}
+            hint={hint}
             selected={partner}
-            onChange={setPartner}
+            onChange={(v) => {
+              setPartner(v)
+              if (v)
+                setReview(
+                  output.replace(/^(Customer|Vendor):.*$/m, (_, label: string) => label + ': ' + v.name),
+                )
+            }}
             required
           />
-          <div className={pair}>
-            {input('reference', 'Unique reference')}
-            {input('total', 'Total · ' + (cat?.currency.name ?? ''), 'number')}
-            {input('date', 'Document date', 'date')}
-            {input('due', 'Due date (optional)', 'date', false)}
-          </div>
-          {review.currency && review.currency !== cat?.currency.name && (
-            <p role="alert" className="text-destructive">
-              Extracted currency {review.currency} differs from {cat?.currency.name}. Posting blocked.
-            </p>
-          )}
-          {input('description', 'Line description')}
           <p className="text-muted-foreground">
-            Posts one gross line without a separate tax entry. Use Odoo for tax breakdowns.
+            Use existing Odoo product names or leave Product blank and enter a description. Taxes must be
+            None. Account and journal must match Configuration.
           </p>
           {c.method ? (
             <label>
@@ -327,15 +361,9 @@ export function Runner({
           ) : (
             <p>Configure a payment journal and method to post with payment.</p>
           )}
-          {pay && (
-            <div className={pair}>
-              {input('paymentDate', 'Payment date', 'date')}
-              {input('paymentAmount', 'Amount (blank = full)', 'number', false)}
-            </div>
-          )}
-          {(warning || job) && (
-            <p className="rounded border p-2 break-words" role="alert">
-              {job || warning}
+          {warning && (
+            <p className="rounded border p-2 break-words text-destructive" role="alert">
+              {warning}
             </p>
           )}
           <Button
@@ -343,12 +371,10 @@ export function Runner({
             onClick={(e) => {
               if (e.currentTarget.form?.reportValidity()) submit()
             }}
-            disabled={
-              !cat || loading || !partner || (!!review.currency && review.currency !== cat.currency.name)
-            }
+            disabled={!cat || loading || !partner || !parsed.data || !!job}
           >
             <Send />
-            {pay ? 'Post with payment' : 'Post document'} · {files.length + Number(!!note)} attached
+            {pay ? 'Post + payment' : 'Post document'} · {files.length + Number(!!note)} attached
           </Button>
           <button type="button" className="text-muted-foreground hover:underline" onClick={reset}>
             Clear document

@@ -17,6 +17,43 @@ const move = z.object({
   payment_state: z.string(),
   name: z.union([z.string(), z.literal(false)]),
 })
+function matchesMapping(label: string | undefined, item: { id: number; name: string } | undefined) {
+  if (!label) return true
+  const norm = (v: string) => v.trim().replace(/\s+/g, ' ').toLowerCase()
+  return !!item && (label === '#' + item.id || norm(label) === norm(item.name))
+}
+
+export async function resolveProducts(client: Client, w: WorkflowConfig, p: Posting) {
+  const result = new Map<string, number>()
+  const names = [...new Set(p.lines?.map((l) => l.product).filter(Boolean))]
+  if (!names.length) return result
+  const rows = z.array(z.object({ id, name: z.string() })).parse(
+    await client.call(
+      'product.product',
+      'search_read',
+      [
+        [
+          ['company_id', 'in', [false, w.company]],
+          ['name', 'in', names],
+        ],
+      ],
+      { fields: ['name'], limit: 501 },
+    ),
+  )
+  ensure(rows.length <= 500, 'Too many product variants. Check the product names.')
+  for (const name of names) {
+    const found = rows.filter((row) => row.name === name)
+    ensure(
+      found.length === 1,
+      'Choose a unique existing Odoo product named “' +
+        name +
+        '” or clear Product and enter a description.',
+    )
+    result.set(name, found[0].id)
+  }
+  return result
+}
+
 export async function preflight(client: Client, w: WorkflowConfig, cat: Catalogue, p: Posting) {
   ensure(!p.due || p.due >= p.date, 'Due date cannot be earlier than the document date.')
   ensure(p.currency === cat.currency.name, 'Use the selected company currency.')
@@ -31,6 +68,31 @@ export async function preflight(client: Client, w: WorkflowConfig, cat: Catalogu
       w.paymentJournal && w.method && p.payment.amount <= p.total,
       'Configure a payment method and enter a payment up to the document total.',
     )
+  if (p.lines) {
+    const account = (w.kind.startsWith('out_') ? cat.income : cat.expense).find(
+      (item) => item.id === w.account,
+    )
+    const journal = cat.journals.find((item) => item.id === w.journal)
+    let sum = 0
+    for (const line of p.lines) {
+      ensure(line.product || line.description, 'Enter a product or description on every line.')
+      ensure(!line.taxes || /^none$/i.test(line.taxes), 'Only tax-free lines are supported.')
+      ensure(
+        matchesMapping(line.account, account) && matchesMapping(line.journal, journal),
+        'Line account or journal differs from Configuration. Check the workflow mapping.',
+      )
+      sum += Math.round((line.quantity * line.unitPrice) / cat.rounding + 1e-8) * cat.rounding
+    }
+    ensure(Math.abs(sum - p.total) < cat.rounding / 2, 'Quantities and unit prices do not match Total.')
+    if (p.payment) {
+      const bank = cat.journals.find((j) => j.id === w.paymentJournal)
+      const method = bank && [...bank.inbound, ...bank.outbound].find((m) => m.id === w.method)
+      ensure(
+        matchesMapping(p.payment.journal, bank) && matchesMapping(p.payment.method, method),
+        'Payment journal or method differs from Configuration.',
+      )
+    }
+  }
   const [partner] = await client.partners('', p.partner)
   ensure(partner?.id === p.partner, 'Select a partner available in this company.')
   const matches = await client.call(
@@ -59,6 +121,7 @@ export async function postDocument(
   cat: Catalogue,
   p: Posting,
   checkpoint: (stage: string, moveId?: number) => Promise<void>,
+  products = new Map<string, number>(),
 ) {
   const { call } = client
   const moveId = id.parse(
@@ -72,19 +135,20 @@ export async function postDocument(
         currency_id: cat.currency.id,
         invoice_date: p.date,
         ...(p.due ? { invoice_date_due: p.due } : {}),
-        invoice_line_ids: [
-          [
-            0,
-            0,
-            {
-              name: p.description,
-              quantity: 1,
-              price_unit: p.total,
-              account_id: w.account,
-              tax_ids: [[6, 0, []]],
-            },
-          ],
-        ],
+        invoice_line_ids: (
+          p.lines ?? [{ product: '', description: p.description, quantity: 1, unitPrice: p.total }]
+        ).map((line) => [
+          0,
+          0,
+          {
+            ...(line.product ? { product_id: products.get(line.product) } : {}),
+            name: line.description || line.product,
+            quantity: line.quantity,
+            price_unit: line.unitPrice,
+            account_id: w.account,
+            tax_ids: [[6, 0, []]],
+          },
+        ]),
       },
     ]),
   )

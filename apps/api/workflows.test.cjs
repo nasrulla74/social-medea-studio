@@ -11,7 +11,7 @@ const cat = {
   income: [{ id: 5 }],
   expense: [{ id: 6 }],
   journals: [
-    { id: 7, type: 'sale' },
+    { id: 7, name: 'Sales', type: 'sale' },
     { id: 8, type: 'purchase' },
     { id: 9, type: 'bank', inbound: [{ id: 10 }], outbound: [{ id: 11 }] },
   ],
@@ -171,4 +171,99 @@ test('does not post a draft with a different total', async () => {
     /total changed/,
   )
   assert.deepEqual(calls, ['create', 'read'])
+})
+
+const {
+  formatExtraction,
+  accountingPrompt,
+  buchaaFormat,
+  readAccounting,
+} = require('@social-medea/shared-types')
+const { resolveProducts } = require('./dist/workflows/posting')
+test('preserves Buchaa defaults and applies explicit date and price rules without inventing a payment', () => {
+  const response = buchaaFormat
+    .replace('Customer:', 'Customer: Sam')
+    .replace('Invoice date:', 'Invoice date: 2026-12-09')
+    .replace('Total:', 'Total: 2000.00')
+    .replace('MVR', 'USD')
+    .replace('Quantity: 1', 'Quantity: 9')
+    .replace('H. Buchaa Sales', 'Wrong')
+  const formatted = formatExtraction(buchaaFormat, response, accountingPrompt)
+  const { top, lines, bottom } = readAccounting(formatted)
+  assert.equal(top.Currency, 'MVR')
+  assert.equal(top['Due date'], '2026-12-09')
+  assert.equal(bottom['Payment date'], '2026-12-09')
+  assert.equal(bottom['Payment amount'], '')
+  assert.equal(lines[0].Quantity, '1')
+  assert.equal(lines[0]['Unit price'], '2000.00')
+  assert.equal(lines[0].Journal, 'H. Buchaa Sales')
+  assert.throws(() => formatExtraction(buchaaFormat, response + '\nUnexpected: 1', accountingPrompt))
+  assert.equal(
+    readAccounting(formatExtraction(buchaaFormat, response, 'Return only available fields.')).top[
+      'Due date'
+    ],
+    '',
+  )
+})
+test('keeps each invoice line and rejects a changed journal before writing', async () => {
+  const response = buchaaFormat
+    .replace('Total:', 'Total: 20')
+    .replace('Unit price:', 'Unit price: 8')
+    .replace('Payment journal:', 'Product: Rent\nQuantity: 1\nUnit price: 12\nPayment journal:')
+  const { lines } = readAccounting(formatExtraction(buchaaFormat, response, accountingPrompt))
+  assert.deepEqual(
+    lines.map((line) => line['Unit price']),
+    ['8', '12'],
+  )
+  const data = {
+    ...input,
+    lines: lines.map((line) => ({
+      product: line.Product,
+      description: '',
+      quantity: 1,
+      unitPrice: Number(line['Unit price']),
+      taxes: 'None',
+      journal: '#7',
+      account: '#5',
+    })),
+  }
+  const client = {
+    partners: async () => [{ id: 1, name: 'Sam' }],
+    call: async (model) => (model === 'product.product' ? [{ name: lines[0].Product, id: 23 }] : []),
+  }
+  assert.equal(await preflight(client, sale, cat, data), 'Sam')
+  const products = await resolveProducts(client, sale, data)
+  assert.equal(products.get(lines[0].Product), 23)
+  let created
+  await assert.rejects(
+    postDocument(
+      {
+        call: async (model, method, args) => {
+          if (method === 'create') {
+            created = args[0]
+            return 1
+          }
+          throw new Error('mock stop')
+        },
+      },
+      sale,
+      cat,
+      data,
+      async () => {},
+      products,
+    ),
+    /mock stop/,
+  )
+  assert.deepEqual(
+    created.invoice_line_ids.map((cmd) => [cmd[2].product_id, cmd[2].price_unit]),
+    [
+      [23, 8],
+      [23, 12],
+    ],
+  )
+  data.lines[0].journal = '#8'
+  await assert.rejects(preflight(client, sale, cat, data), /journal/)
+  data.lines[0].journal = '#7'
+  data.lines[0].quantity = 2
+  await assert.rejects(preflight(client, sale, cat, data), /Total/)
 })

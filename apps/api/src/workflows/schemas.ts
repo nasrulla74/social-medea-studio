@@ -44,6 +44,7 @@ export const config = z.strictObject({
   paymentJournal: id.nullable(),
   method: id.nullable(),
   aiId: z.uuid().nullable(),
+  outputFormat: z.string().trim().min(1).max(6000).optional(),
   prompt: z.string().max(4000),
   attach: z.boolean(),
 })
@@ -75,7 +76,29 @@ export const posting = run.extend({
   total: amount,
   currency: z.string().min(3).max(10),
   description: z.string().trim().min(1).max(1000),
-  payment: z.strictObject({ amount, date: z.iso.date() }).nullable(),
+  lines: z
+    .array(
+      z.strictObject({
+        product: z.string().trim().max(250),
+        description: z.string().trim().max(1000),
+        quantity: amount,
+        unitPrice: z.number().nonnegative().max(1e11),
+        account: z.string().max(250),
+        journal: z.string().max(250),
+        taxes: z.string().max(80),
+      }),
+    )
+    .min(1)
+    .max(50)
+    .optional(),
+  payment: z
+    .strictObject({
+      amount,
+      date: z.iso.date(),
+      journal: z.string().max(250).optional(),
+      method: z.string().max(250).optional(),
+    })
+    .nullable(),
   files: z.array(image).max(2),
   note: z.string().max(30000),
 })

@@ -1,3 +1,4 @@
+import { accountingFormat, validateFormat } from '@social-medea/shared-types'
 import { BadRequestException, Body, Controller, Header, Inject, Post } from '@nestjs/common'
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -8,7 +9,7 @@ import { WorkspacePermission } from '../common/context/workspace-permissions'
 import { getWorkspaceContext } from '../common/context/workspace-context'
 import { seal, unseal } from '../ai/credentials'
 import { connect, destination, ensure, origin, transport, WorkflowError, OdooRejection } from './odoo'
-import { preflight, postDocument } from './posting'
+import { preflight, postDocument, resolveProducts } from './posting'
 import { extractReview } from './extraction'
 import * as s from './schemas'
 
@@ -191,7 +192,15 @@ export class WorkflowsController {
         where: { workspaceId, id: config.aiId, active: true },
       })
       ensure(ai, 'AI connection unavailable.')
-      return extractReview(ai, config.kind, config.prompt, a)
+      const template =
+        config.outputFormat ??
+        accountingFormat(config.kind, {
+          account: '#' + config.account,
+          journal: '#' + config.journal,
+          bank: config.paymentJournal ? '#' + config.paymentJournal : '',
+          method: config.method ? '#' + config.method : '',
+        })
+      return extractReview(ai, template, config.prompt, a)
     }
     const session = await connect(
       profile,
@@ -226,6 +235,13 @@ export class WorkflowsController {
     ensure(config, 'Missing workflow.')
     const labels = destination(config, cat)
     if (a.op === 'save') {
+      if (config.outputFormat) {
+        try {
+          validateFormat(config.outputFormat)
+        } catch (e) {
+          throw new WorkflowError(e instanceof Error ? e.message : 'Invalid output format.')
+        }
+      }
       if (config.aiId)
         ensure(
           await db.aiConnection.findFirst({ where: { workspaceId, id: config.aiId, active: true } }),
@@ -249,7 +265,9 @@ export class WorkflowsController {
       return { id: a.id }
     }
     ensure(a.op === 'post' && saved, 'Missing workflow.')
+    ensure(!config.outputFormat || a.lines, 'Update the desktop to post formatted product lines.')
     const partnerName = await preflight(client, config, cat, a)
+    const products = await resolveProducts(client, config, a)
     const fingerprint = createHash('sha256')
       .update(
         JSON.stringify([
@@ -279,6 +297,7 @@ export class WorkflowsController {
         ...labels,
         partnerName,
         total: a.total,
+        ...(a.lines ? { lines: a.lines } : {}),
         currency: a.currency,
         revision: saved.revision,
         payment: a.payment,
@@ -290,11 +309,18 @@ export class WorkflowsController {
       'This reference was already submitted. Check history and Odoo.',
     )
     try {
-      const result = await postDocument(client, config, cat, a, async (next, move) => {
-        stage = next
-        if (move) moveId = move
-        await db.workflowRun.update({ where: { id }, data: { stage, moveId } })
-      })
+      const result = await postDocument(
+        client,
+        config,
+        cat,
+        a,
+        async (next, move) => {
+          stage = next
+          if (move) moveId = move
+          await db.workflowRun.update({ where: { id }, data: { stage, moveId } })
+        },
+        products,
+      )
       await db.workflowRun.update({ where: { id }, data: { ...result, stage: 'Posted' } })
       return result
     } catch (e) {

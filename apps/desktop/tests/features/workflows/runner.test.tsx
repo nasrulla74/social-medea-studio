@@ -44,15 +44,25 @@ function setup() {
       },
       partners: [{ id: 8, name: 'Bob' }],
       extract: {
-        partner: 'Bob',
-        total: '10',
-        currency: 'MVR',
-        date: '2026-01-01',
-        paymentDate: '2026-01-02',
-        paymentAmount: '10',
-        description: 'Rent',
-        reference: 'RENT',
-        due: '',
+        formatted: `Vendor: Bob
+Reference: RENT
+Invoice date: 2026-01-01
+Due date: 2026-01-01
+Currency: MVR
+Total: 10
+
+Product: Rent
+Description:
+Quantity: 1
+Unit price: 10
+Account: Rent expense
+Taxes: None
+Journal: Bills
+
+Payment journal: Bank
+Payment method: Manual
+Payment date: 2026-01-01
+Payment amount: 10`,
       },
       post: { message: 'paid', moveId: 77 },
     }[String(body.op)]
@@ -94,21 +104,29 @@ it('pastes both sources and posts only the selected attachment after review', as
     })
   }
   paste('source.png')
+  await screen.findByText(/Required fields present/)
+  expect(submit.mock.calls.filter(([r]) => r.body.op === 'extract')).toHaveLength(1)
   fireEvent.click(await screen.findByLabelText(/Attach bill/))
   fireEvent.click(screen.getByRole('button', { name: 'Payment slip' }))
   paste('slip.png')
   await screen.findByLabelText(/Attach slip/)
-  fireEvent.click(screen.getByRole('button', { name: /Extract details/ }))
-  await screen.findByDisplayValue('RENT')
-  expect(submit.mock.calls.find(([r]) => r.body.op === 'extract')?.[0].body).toMatchObject({
+  await waitFor(() => expect(submit.mock.calls.filter(([r]) => r.body.op === 'extract')).toHaveLength(2))
+  await screen.findByText(/Required fields present/)
+  expect(submit.mock.calls.filter(([r]) => r.body.op === 'extract')[1][0].body).toMatchObject({
     bill: { name: 'source.png' },
     slip: { name: 'slip.png' },
   })
   expect(submit.mock.calls.some(([r]) => r.body.op === 'post')).toBe(false)
-  const button = screen.getByRole('button', { name: /Post with payment/ })
+  const button = screen.getByRole('button', { name: /Post \+ payment/ })
+  const review = screen.getByLabelText('Extracted data') as HTMLTextAreaElement
+  fireEvent.change(review, {
+    target: { value: review.value.replace('Unit price: 10', 'Unit price: 3') },
+  })
   expect(button).toBeDisabled()
-  await waitFor(() => expect(screen.getByLabelText('Confirm Odoo partner')).toHaveTextContent('Bob'))
-  fireEvent.change(screen.getByLabelText('Confirm Odoo partner'), { target: { value: '8' } })
+  fireEvent.change(review, {
+    target: { value: review.value.replace('Unit price: 3', 'Unit price: 10').replace('RENT', 'EDITED') },
+  })
+  expect(button).toBeEnabled()
   fireEvent.click(button)
   await screen.findByText(/Posted #77/)
   expect(submit.mock.calls.filter(([r]) => r.body.op === 'post').map(([r]) => r.body)).toMatchObject([
@@ -116,7 +134,9 @@ it('pastes both sources and posts only the selected attachment after review', as
       files: [{ name: 'slip.png' }],
       partner: 8,
       total: 10,
-      payment: { date: '2026-01-02', amount: 10 },
+      reference: 'EDITED',
+      lines: [{ product: 'Rent', quantity: 1, unitPrice: 10 }],
+      payment: { date: '2026-01-01', amount: 10 },
     },
   ])
 })

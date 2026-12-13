@@ -32,6 +32,7 @@ export type WorkflowConfig = {
   method: number | null
   aiId: string | null
   prompt: string
+  outputFormat?: string
   attach: boolean
 }
 export type Workflow = {
