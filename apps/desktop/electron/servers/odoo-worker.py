@@ -266,6 +266,7 @@ def inventory():
                         "state": state or "unknown",
                         "port": m["httpPort"],
                         "schedule": schedule_info(base.name),
+                        "r2": destination(base.name),
                         "domain": domain_of(base),
                         "settings": settings(base) if status == "ready" else None,
                     }
@@ -1195,7 +1196,7 @@ def save_schedule(base, settings, source=None):
         run(["systemctl", *args], message)
 
     if settings is not None:
-        when = calendar(settings)
+        when = times(settings)
         require(
             source and source.startswith('"""Bundled Linux worker.'), "Missing bundled backup program."
         )
@@ -1356,7 +1357,7 @@ def delete_instance(base, m, req):
         require(type(req.get("finalBackup")) is bool, "Choose a backup policy.")
         plan = deletion_plan(base, m)
         if req["finalBackup"]:
-            backup(base, m)
+            snapshot(base, m)
         site = Path("/etc/nginx/conf.d") / ("studio-" + base.name + ".conf")
         require(
             site.exists() == bool(domain_of(base)) and not site.is_symlink(),
@@ -1388,7 +1389,351 @@ def delete_instance(base, m, req):
                 "Volume changed during deletion.",
             )
             docker("volume", "rm", volume)
+    if (R2 / base.name).exists():
+        store_destination(base, None)
     shutil.rmtree(base)
+
+
+R2 = Path("/var/lib/social-medea/r2")
+
+
+def destination(key):
+    folder = R2 / identifier(key)
+    if (folder / "destination.json").exists():
+        return read(folder / "destination.json")["bucket"]
+    return None
+
+
+def store_destination(base, settings):
+    folder = R2 / identifier(base.name)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    private(folder)
+    conf = folder / "rclone.conf"
+    record = folder / "destination.json"
+    if not settings:
+        record.unlink(missing_ok=True)
+        conf.unlink(missing_ok=True)
+        return
+    require(shutil.which("rclone"), "Install rclone on the server before configuring Cloudflare R2.")
+    bucket = settings["bucket"]
+    require(
+        re.fullmatch("[a-z0-9][a-z0-9-]{1,61}[a-z0-9]", bucket)
+        and re.fullmatch("[a-f0-9]{32}", settings["account"])
+        and re.fullmatch("[a-zA-Z0-9]{16,64}", settings["access"])
+        and re.fullmatch("[a-zA-Z0-9+/=_-]{32,128}", settings["secret"]),
+        "Invalid R2 credentials or bucket.",
+    )
+    value = f"""[studio]
+type = s3
+provider = Cloudflare
+access_key_id = {settings["access"]}
+secret_access_key = {settings["secret"]}
+endpoint = https://{settings["account"]}.r2.cloudflarestorage.com
+region = auto
+no_check_bucket = true
+"""
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        temp = Path(tmp) / "credentials"
+        atomic(temp, value)
+        run(
+            [
+                "rclone",
+                "--config",
+                str(temp),
+                "lsf",
+                "studio:" + bucket,
+                "--dirs-only",
+                "--max-depth",
+                "1",
+                "--retries",
+                "1",
+            ],
+            "R2 connection failed. Check the account, bucket and object read/write token.",
+            timeout=90,
+        )
+        os.replace(temp, conf)
+    atomic(record, {"bucket": bucket})
+
+
+def mirror(key, backup_id):
+    bucket = destination(key)
+    if not bucket:
+        return
+    conf = private(R2 / key / "rclone.conf")
+    with lock("studio-archive-" + identifier(backup_id)):
+        meta = metadata(backup_id)
+        require(meta.get("instanceId") == key, "Backup belongs to another instance.")
+        src = STORE / (backup_id + ".zip")
+        target = "studio:" + bucket + "/studio/" + key + "/" + src.name
+        cmd = ["rclone", "--config", str(conf), "--retries", "2"]
+        error = "Local ZIP saved. R2 upload or verification failed. Check rclone, quota and token permissions."
+        run(
+            [*cmd, "copyto", str(src), target, "--immutable", "--s3-chunk-size", "16M"],
+            error,
+            timeout=5400,
+        )
+        info = json.loads(run([*cmd, "lsjson", "--stat", target], error, stdout=None, timeout=90))
+        require(info["Size"] == meta["size"], error)
+        atomic(STORE / (backup_id + ".json"), dict(meta, r2=bucket))
+
+
+def snapshot(base, m, scheduled=False):
+    result = backup(base, m, scheduled=scheduled)
+    mirror(base.name, result["id"])
+    return result
+
+
+def times(policy):
+    slots = [policy, *policy.get("additional", [])]
+    require(len(slots) <= 24, "At most 24 backup times are supported.")
+    result = []
+    for i, slot in enumerate(slots):
+        value = calendar(dict(slot, keep=policy["keep"]))
+        require(
+            not any(
+                slot["time"] == other["time"]
+                and (slot["day"] == other["day"] or "daily" in (slot["day"], other["day"]))
+                for other in slots[:i]
+            ),
+            "Overlapping backup times.",
+        )
+        result.append(value)
+    return "\nOnCalendar=".join(result)
+
+
+def instance_logs(app, lines):
+    require(type(lines) is int and 1 <= lines <= 1000, "Invalid log line limit.")
+    with tempfile.TemporaryFile() as output:
+        result = subprocess.run(
+            [*DOCKER, "logs", "--timestamps", "--tail", str(lines), app],
+            stdout=output,
+            stderr=subprocess.STDOUT,
+            timeout=30,
+            check=False,
+        )
+        require(result.returncode == 0, "Cannot read Odoo logs.")
+        output.seek(max(0, output.tell() - 96000))
+        text = output.read().decode(errors="replace")
+    return "\n".join(
+        "[sensitive line omitted]"
+        if re.search(
+            r"(?i)passw|passwd|authorization|cookie|token|api.?key|secret|://[^/ ]+@|session_id|private key",
+            line,
+        )
+        else line
+        for line in text.splitlines()
+    )
+
+
+# Read the image's own option registry. Never echo credentials or unknown extension values.
+OPTIONS_SCRIPT = """from odoo.tools import config
+import json
+config.parse_config(['-c','/etc/odoo/odoo.conf'])
+print(json.dumps({k:str(v) if not any(s in k for s in ('passw','passwd','token','secret','private_key')) else '[protected]' for k,v in config.options.items() if isinstance(k,str)}))
+"""
+LIMITS = {
+    "import_file_maxbytes": (1, 2**32),
+    "import_file_timeout": (1, 3600),
+    "websocket_rate_limit_delay": (0, 60000),
+    "limit_memory_hard_cron": (0, 2**40),
+    "limit_memory_soft_cron": (0, 2**40),
+    "workers": (0, 32),
+    "max_cron_threads": (0, 8),
+    "limit_time_real": (30, 3600),
+    "limit_time_cpu": (1, 3600),
+    "limit_time_real_cron": (-1, 86400),
+    "limit_time_worker_cron": (0, 86400),
+    "limit_memory_hard": (0, 2**40),
+    "limit_memory_soft": (0, 2**40),
+    "limit_memory_hard_gevent": (0, 2**40),
+    "limit_memory_soft_gevent": (0, 2**40),
+    "limit_request": (1, 10000000),
+    "db_maxconn": (1, 500),
+    "db_maxconn_gevent": (0, 500),
+    "smtp_port": (1, 65535),
+    "websocket_keep_alive_timeout": (1, 3600),
+    "websocket_rate_limit_burst": (1, 10000),
+    "transient_age_limit": (0, 8760),
+    "osv_memory_count_limit": (0, 10000000),
+}
+CHOICES = {
+    "log_db_level": ("info", "warning", "error", "critical", "debug"),
+    "log_level": (
+        "info",
+        "warn",
+        "debug",
+        "error",
+        "critical",
+        "debug_sql",
+        "debug_rpc",
+        "debug_rpc_answer",
+        "test",
+        "notset",
+    ),
+    **{
+        k: ("True", "False")
+        for k in (
+            "smtp_ssl",
+            "reportgz",
+            "skip_auto_install",
+            "default_productivity_apps",
+            "unaccent",
+            "translate_modules_enabled",
+            "without_demo",
+            "geoip_enabled",
+            "log_db_enabled",
+            "proxy_mode",
+            "list_db",
+            "syslog",
+            "logrotate",
+            "show_sql",
+            "disable_monthly_report",
+            "enable_route_analytics",
+            "load_language_enabled",
+        )
+    },
+}
+TEXT = {
+    "db_app_name",
+    "load_language",
+    "smtp_password",
+    "email_from",
+    "from_filter",
+    "smtp_server",
+    "smtp_user",
+    "log_handler",
+    "language",
+    "csv_internal_sep",
+    "timezone",
+    "db_template",
+    "server_wide_modules",
+}
+VISIBLE = {
+    "import_url_regex",
+    "publisher_warranty_url",
+    "reinit",
+    "with_demo",
+    "pre_upgrade_scripts",
+    "x_sendfile",
+    "log_config",
+    "smtp_ssl_certificate_filename",
+    "pg_path",
+    "db_replica_host",
+    "db_replica_port",
+    "overwrite_existing_translations",
+    "db_host",
+    "db_port",
+    "db_name",
+    "db_user",
+    "dbfilter",
+    "addons_path",
+    "data_dir",
+    "http_interface",
+    "http_port",
+    "gevent_port",
+    "longpolling_port",
+    "http_enable",
+    "db_sslmode",
+    "logfile",
+    "pidfile",
+    "geoip_city_db",
+    "geoip_country_db",
+    "screenshots",
+    "screencasts",
+    "bin_path",
+    "upgrade_path",
+    "reportgz",
+    "dev_mode",
+    "demo",
+    "test_enable",
+    "test_tags",
+    "test_file",
+    "import_partial",
+    "init",
+    "update",
+    "stop_after_init",
+    "save",
+    "config",
+}
+PROTECTED = {
+    "list_db",
+    "server_wide_modules",
+    "syslog",
+    "logrotate",
+    "db_template",
+    "proxy_mode",
+    "without_demo",
+}
+
+
+def options(base, m):
+    raw = capture("exec", "--user", "odoo", m["applicationContainer"], "python3", "-c", OPTIONS_SCRIPT)
+    available = json.loads(raw.splitlines()[-1])
+    explicit = config(base)["options"]
+    rows = []
+    for name in sorted(set(available) | set(explicit)):
+        if not re.fullmatch("[a-z][a-z0-9_]{0,79}", name):
+            continue
+        editable = name in (LIMITS.keys() | CHOICES.keys() | TEXT) - PROTECTED
+        value = explicit.get(name, available.get(name, ""))
+        if name == "smtp_password":
+            value = ""
+        if not editable and name not in VISIBLE | PROTECTED:
+            value = "[protected]"
+        if re.search(r"://[^/ ]+@|(?i:password|passwd|token|secret)=", value):
+            value = "[protected]"
+        rows.append(
+            {
+                "name": name,
+                "value": value[:2048],
+                "editable": editable,
+                "explicit": name in explicit,
+                "choices": list(CHOICES.get(name, ())),
+            }
+        )
+    return rows
+
+
+def apply_options(base, m, changes):
+    allowed = {row["name"] for row in options(base, m) if row["editable"]}
+    for name, value in changes.items():
+        require(
+            name in allowed
+            and isinstance(value, str)
+            and re.fullmatch(r"[^\x00-\x1f\x7f]{0,512}", value),
+            "Invalid or managed configuration option.",
+        )
+        if name in LIMITS:
+            lo, hi = LIMITS[name]
+            require(
+                re.fullmatch("-?[0-9]{1,13}", value) and lo <= int(value) <= hi,
+                f"{name} must be between {lo} and {hi}.",
+            )
+        elif name in CHOICES:
+            require(value in CHOICES[name], "Invalid value for " + name)
+        else:
+            require(name in TEXT and (name == "smtp_password" or "://" not in value), "Invalid option.")
+    require(int(changes.get("workers", 1)) or not domain_of(base), "Public domains require workers.")
+    configure(base, m, changes)
+    if "smtp_password" in changes:
+        (base / "odoo.conf.previous").unlink(missing_ok=True)
+
+
+def master_hash(password):
+    require(
+        isinstance(password, str)
+        and 14 <= len(password) <= 256
+        and not re.search(r"[\r\n\0]", password),
+        "Invalid master password.",
+    )
+    # Odoo uses passlib's adapted base64 PBKDF2-SHA512 format.
+    salt = secrets.token_bytes(16)
+
+    def encode(value):
+        return base64.b64encode(value).decode().rstrip("=").replace("+", ".")
+
+    hashed = hashlib.pbkdf2_hmac("sha512", password.encode(), salt, 600000)
+    return "$pbkdf2-sha512$600000$" + encode(salt) + "$" + encode(hashed)
 
 
 def dispatch(req):
@@ -1436,22 +1781,51 @@ def dispatch(req):
                 delete_instance(base, m, req)
             return {"id": key}
         require(m["status"] == "ready", "Instance is not ready.")
+        if op == "open":
+            return {"domain": domain_of(base)}
+        if op == "rename":
+            require(re.fullmatch("[A-Za-z0-9][A-Za-z0-9 ._-]{1,59}", req["name"]), "Invalid name.")
+            atomic(base / "manifest.json", dict(m, name=req["name"]))
+            return {"id": key}
+        if op == "addons":
+            root = base / "extra-addons"
+            return {"addons": [str(path.relative_to(root)) for path in addon_index(root).values()]}
+        if op == "logs":
+            return {"logs": instance_logs(m["applicationContainer"], req["lines"])}
+        if op == "options":
+            return {"options": options(base, m)}
+        if op == "storage":
+            policy = schedule_info(key)
+            if policy:
+                policy.pop("last", None)
+                save_schedule(base, policy, req.get("source"))
+            store_destination(base, req["settings"])
+            return {"id": key}
+        if op == "mirror":
+            require(destination(key), "Configure Cloudflare R2 first.")
+            mirror(key, req["backupId"])
+            return {"id": key}
         if op == "schedule":
             save_schedule(base, req["settings"], req.get("source"))
             return {"id": key}
         if op == "scheduled":
             policy = read(SCHEDULES / key / "settings.json")
-            calendar(policy)
-            result = backup(base, m, scheduled=True)
+            times(policy)
+            result = snapshot(base, m, True)
             rotate(key, policy["keep"], result["id"])
             return result
         if op == "backup":
-            return backup(base, m)
+            return snapshot(base, m)
         require(
             capture("inspect", "--format", "{{.State.Running}}", m["applicationContainer"]) == "true",
             "Start Odoo before changing its settings.",
         )
-        if op == "repair":
+        if op == "master":
+            configure(base, m, {"admin_passwd": master_hash(req["password"])})
+            (base / "odoo.conf.previous").unlink(missing_ok=True)
+        elif op == "applyOptions":
+            apply_options(base, m, req["changes"])
+        elif op == "repair":
             repair_assets(base, m, req["backupId"])
         elif op == "configure":
             s = req["settings"]

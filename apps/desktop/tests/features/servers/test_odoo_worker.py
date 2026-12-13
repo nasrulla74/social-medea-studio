@@ -362,6 +362,106 @@ class WorkerTest(unittest.TestCase):
         self.docker.assert_any_call("volume", "rm", p + "-postgres")
         self.docker.assert_any_call("network", "rm", c)
 
+    def test_timers_share_policy_and_reject_overlap(self):
+        settings = {
+            "day": "daily",
+            "time": "01:30",
+            "keep": 5,
+            "additional": [{"day": "Fri", "time": "04:00"}],
+        }
+        self.assertEqual(w.times(settings), "*-*-* 01:30:00 UTC\nOnCalendar=Fri *-*-* 04:00:00 UTC")
+        settings["additional"][0]["time"] = "01:30"
+        with self.assertRaisesRegex(w.Failure, "Overlapping"):
+            w.times(settings)
+
+    def test_r2_destination_and_mirror_integrity(self):
+        from contextlib import nullcontext
+
+        self.mock(w, "lock", lambda _: nullcontext())
+        self.mock(w, "R2", self.root / "r2")
+        self.mock(w.shutil, "which", Mock(return_value="rclone"))
+        command = self.mock(w, "run", Mock())
+        creds = {
+            "bucket": "example-backups",
+            "account": "a" * 32,
+            "access": "b" * 32,
+            "secret": "c" * 64,
+        }
+        w.store_destination(self.base, creds)
+        folder = w.R2 / self.base.name
+        self.assertEqual((folder / "rclone.conf").stat().st_mode & 0o777, 0o600)
+        self.assertEqual(w.destination(self.base.name), "example-backups")
+        key = str(uuid.uuid4())
+        (self.store / (key + ".zip")).write_bytes(b"zip")
+        w.atomic(self.store / (key + ".json"), {"id": key, "instanceId": self.base.name, "size": 3})
+        command.return_value = '{"Size":2}'
+        with self.assertRaisesRegex(w.Failure, "Local ZIP saved"):
+            w.mirror(self.base.name, key)
+        self.assertNotIn("r2", w.metadata(key))
+        command.return_value = '{"Size":3}'
+        w.mirror(self.base.name, key)
+        self.assertEqual(w.metadata(key)["r2"], creds["bucket"])
+        self.assertNotIn(creds["secret"], repr(command.call_args_list))
+        self.assertIn(
+            "studio:example-backups/studio/" + self.base.name + "/" + key + ".zip",
+            command.call_args.args[0],
+        )
+        with self.assertRaises(w.Failure):
+            w.store_destination(self.base, dict(creds, account="bad\nendpoint=bad"))
+        w.store_destination(self.base, None)
+        self.assertFalse((folder / "rclone.conf").exists())
+
+    def test_advanced_configuration_protects_secrets_and_infrastructure(self):
+        self.capture.return_value = json.dumps(
+            {
+                "workers": "4",
+                "limit_time_cpu": "60",
+                "smtp_password": "PRIVATE",
+                "proxy_access_token": "PRIVATE",
+                "http_port": "8069",
+            }
+        )
+        rows = w.options(self.base, self.manifest)
+        self.assertNotIn("SECRET", json.dumps(rows))
+        self.assertNotIn("PRIVATE", json.dumps(rows))
+        for invalid in (
+            {"workers": "-1"},
+            {"smtp_password": "a\nadmin_passwd=x"},
+            {"http_port": "9000"},
+            {"db_password": "forbidden"},
+        ):
+            with self.assertRaises(w.Failure):
+                w.apply_options(self.base, self.manifest, invalid)
+        self.mock(w, "wait_ready", Mock())
+        w.apply_options(self.base, self.manifest, {"limit_time_cpu": "90"})
+        self.assertEqual(w.config(self.base)["options"]["limit_time_cpu"], "90")
+
+    def test_master_password_and_log_redaction(self):
+        import base64
+
+        pw = "long fixture example"
+        hashed = w.master_hash(pw)
+        _, method, rounds, salt, checksum = hashed.split("$")
+        self.assertEqual(method, "pbkdf2-sha512")
+
+        def decode(s):
+            return base64.b64decode(s.replace(".", "+") + "==")
+
+        self.assertEqual(
+            decode(checksum), hashlib.pbkdf2_hmac("sha512", pw.encode(), decode(salt), int(rounds))
+        )
+
+        def fake(*args, **kwargs):
+            kwargs["stdout"].write(b"started\npassword=unsafe\nBearer token unsafe")
+            return Mock(returncode=0)
+
+        with patch.object(w.subprocess, "run", side_effect=fake):
+            logs = w.instance_logs("app", 100)
+            self.assertIn("started", logs)
+            self.assertNotIn("unsafe", logs)
+            with self.assertRaises(w.Failure):
+                w.instance_logs("app", 1001)
+
     def test_creation_with_mocked_docker(self):
         self.mock(w, "pull", Mock(side_effect=["odoo@digest", "postgres@digest"]))
         self.mock(w, "wait_ready", Mock())

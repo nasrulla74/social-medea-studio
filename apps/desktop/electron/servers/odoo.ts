@@ -1,16 +1,28 @@
-import { dialog } from 'electron'
+import { dialog, shell } from 'electron'
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, createWriteStream, promises as fs } from 'node:fs'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { Client, SFTPWrapper } from 'ssh2'
 import { z } from 'zod'
-import { archive, inventory, type OdooRequest, type OdooResult } from '../../src/features/servers/odoo'
+import {
+  details,
+  domain,
+  archive,
+  inventory,
+  type OdooRequest,
+  type OdooResult,
+} from '../../src/features/servers/odoo'
 import worker from './odoo-worker.py?raw'
 
 const root = '/var/lib/social-medea/backups/'
 const max = 20 * 1024 ** 3
 const descriptions = {
+  rename: 'Change the instance display name',
+  master: 'Reset the Odoo database master password and restart Odoo',
+  storage: 'Update private Cloudflare R2 credentials and refresh any active backup timer',
+  mirror: 'Send this sensitive backup to the configured Cloudflare R2 bucket',
+  applyOptions: 'Change Odoo options and restart the application',
   deleteInstance:
     'Permanently remove this Studio instance, its database, filestore, addons, configuration, timer and Studio route',
   deleteBackup: 'Permanently delete this remote ZIP and its metadata',
@@ -26,7 +38,14 @@ const descriptions = {
 }
 
 export async function chooseOperation(request: OdooRequest, host: string) {
-  if (request.op === 'list') return {}
+  if (
+    request.op === 'list' ||
+    request.op === 'open' ||
+    request.op === 'logs' ||
+    request.op === 'addons' ||
+    request.op === 'options'
+  )
+    return {}
   if (request.op === 'download') {
     const choice = await dialog.showSaveDialog({
       title: 'Save sensitive Odoo backup',
@@ -51,6 +70,16 @@ export async function chooseOperation(request: OdooRequest, host: string) {
     message: descriptions[request.op] + '?',
     detail: [
       host,
+      request.op === 'storage' &&
+        (request.settings
+          ? 'Send future manual and scheduled ZIPs to ' +
+            request.settings.bucket +
+            ' in account ' +
+            request.settings.account +
+            '. Credentials are stored on the server.'
+          : 'Disable R2 copies. Keep existing objects.'),
+      request.op === 'mirror' && request.backupId,
+      request.op === 'applyOptions' && Object.keys(request.changes).join(', '),
       request.op === 'deleteInstance' &&
         (request.finalBackup
           ? 'Create a final backup first.'
@@ -60,9 +89,9 @@ export async function chooseOperation(request: OdooRequest, host: string) {
         'Install executable om_account_asset code from trusted backup ' + request.backupId,
       request.op === 'schedule' &&
         (request.settings
-          ? request.settings.day +
-            ' ' +
-            request.settings.time +
+          ? [request.settings, ...(request.settings.additional ?? [])]
+              .map((t) => t.day + ' ' + t.time)
+              .join(', ') +
             ' UTC · Temporarily stops Odoo. Keep only the latest ' +
             request.settings.keep +
             ' scheduled backups for this instance.'
@@ -85,7 +114,7 @@ export async function chooseOperation(request: OdooRequest, host: string) {
 }
 
 // The SSH command is constant. Only a base64 JSON literal is appended to the bundled Python program.
-function execute(client: Client, payload: object): Promise<unknown> {
+export function execute(client: Client, payload: object, program = worker): Promise<unknown> {
   const encoded = Buffer.from(JSON.stringify(payload)).toString('base64')
   return new Promise((resolve, reject) => {
     client.exec('python3 -I -', (err, stream) => {
@@ -117,12 +146,12 @@ function execute(client: Client, payload: object): Promise<unknown> {
           failed()
         }
       })
-      stream.end(worker + "\nmain('" + encoded + "')\n")
+      stream.end(program + "\nmain('" + encoded + "')\n")
     })
   })
 }
 
-async function transfer(
+export async function transfer(
   client: Client,
   local: string,
   remote: string,
@@ -177,6 +206,16 @@ export async function runOdoo(
   authorize: () => Promise<void>,
 ): Promise<OdooResult> {
   await authorize()
+  if (request.op === 'open') {
+    const result = z.strictObject({ domain }).parse(await execute(client, request))
+    await authorize()
+    await shell.openExternal('https://' + result.domain + '/web')
+    return {}
+  }
+  if (request.op === 'logs' || request.op === 'addons' || request.op === 'options') {
+    const response = z.record(z.string(), z.unknown()).parse(await execute(client, request))
+    return { details: details.parse({ ...response, kind: request.op }) }
+  }
   if (request.op === 'list') return { inventory: inventory.parse(await execute(client, request)) }
   if (request.op === 'download') {
     const meta = archive.parse(await execute(client, request))
@@ -199,6 +238,8 @@ export async function runOdoo(
     return z.strictObject({ id: z.uuid() }).parse(await execute(client, { op: 'upload', id, sha256 }))
   }
   const payload =
-    request.op === 'schedule' && request.settings ? { ...request, source: worker } : request
+    (request.op === 'schedule' && request.settings) || request.op === 'storage'
+      ? { ...request, source: worker }
+      : request
   return z.strictObject({ id: z.uuid() }).parse(await execute(client, payload))
 }

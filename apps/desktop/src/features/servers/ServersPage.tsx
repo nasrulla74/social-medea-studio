@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import {
   Plus, RefreshCw, Pencil, Trash2, Activity, X, KeyRound,
-  ShieldCheck, ShieldAlert, ServerCog, Wifi, Container, Boxes,
+  ShieldCheck, ShieldAlert, ServerCog, Wifi, Container, Boxes, Database,
 } from 'lucide-react'
+import { PostgresPanel } from './PostgresPanel'
 import { OdooPanel } from './OdooPanel'
 import { DockerPanel } from './DockerPanel'
 import { Button } from '@/components/ui/button'
@@ -44,7 +45,7 @@ function WorkspaceServers({workspaceId}:{workspaceId:string}) {
   const [observed,setObserved] = useState('')
   const [probed,setProbed] = useState(false)
   const [selectedId,setSelectedId] = useState<string|null>(null)
-  const [tab,setTab] = useState<'overview'|'docker'|'odoo'>('overview')
+  const [tab,setTab] = useState<'overview'|'docker'|'odoo'|'postgres'>('overview')
   const [metrics,setMetrics] = useState<ServerMetrics|null>(null)
 
   async function bridge() {
@@ -156,7 +157,7 @@ function WorkspaceServers({workspaceId}:{workspaceId:string}) {
   const selected = servers.find(s=>s.id===selectedId)
   const rows=servers.filter(s=>`${s.name} ${s.host} ${s.username}`.toLowerCase().includes(search.toLowerCase()))
   return <PageContainer className="gap-3 text-[12px]">
-    <PageHeader title="Servers" description="SSH connections, resource monitoring, Docker and Odoo management."/>
+    <PageHeader title="Servers" description="SSH connections, resource monitoring, Docker, Odoo and PostgreSQL management."/>
     <div className="flex min-w-0 items-center gap-2 border-b border-border pb-2">
       <span className="text-muted-foreground">{servers.length} saved server{servers.length===1?'':'s'} · Device-only encrypted storage</span>
       <div className="flex-1"/>
@@ -214,10 +215,11 @@ function WorkspaceServers({workspaceId}:{workspaceId:string}) {
         <Button size="sm" variant={tab==='overview'?'secondary':'ghost'} aria-pressed={tab==='overview'} disabled={busy} onClick={()=>loadMetrics(selected.id)}><Activity/>Overview</Button>
         <Button size="sm" variant={tab==='docker'?'secondary':'ghost'} aria-pressed={tab==='docker'} disabled={busy} onClick={()=>{setTab('docker');setMessage('')}}><Container/>Docker</Button>
         <Button size="sm" variant={tab==='odoo'?'secondary':'ghost'} aria-pressed={tab==='odoo'} disabled={busy} onClick={()=>{setTab('odoo');setMessage('')}}><Boxes/>Odoo Instances</Button>
+        <Button size="sm" variant={tab==='postgres'?'secondary':'ghost'} aria-pressed={tab==='postgres'} disabled={busy} onClick={()=>{setTab('postgres');setMessage('')}}><Database/>Managed Database</Button>
         <div className="flex-1"/>
         <IconButton icon={X} label="Close server details" disabled={busy} onClick={()=>{setMetrics(null);setSelectedId(null);setMessage('')}}/>
       </div>
-      {tab==='odoo' ? <OdooPanel key={selected.id+selected.updatedAt} workspaceId={workspaceId} server={selected}/> : tab==='docker' ? <DockerPanel key={selected.id+selected.updatedAt} workspaceId={workspaceId} server={selected}/> : metrics && <div>
+      {tab==='postgres' ? <PostgresPanel key={selected.id+selected.updatedAt} workspaceId={workspaceId} server={selected}/> : tab==='odoo' ? <OdooPanel key={selected.id+selected.updatedAt} workspaceId={workspaceId} server={selected}/> : tab==='docker' ? <DockerPanel key={selected.id+selected.updatedAt} workspaceId={workspaceId} server={selected}/> : metrics && <div>
         <div className="text-muted-foreground">{metrics.hostname} · {metrics.os}</div>
         <div className="mt-3 grid grid-cols-2 gap-2">
           {([['CPU',`${metrics.cpuPercent}% (${metrics.cores} cores)`],['RAM',`${humanBytes(metrics.memoryUsed)} / ${humanBytes(metrics.memoryTotal)}`],['Disk',`${humanBytes(metrics.diskUsed)} / ${humanBytes(metrics.diskTotal)}`],['Uptime',`${Math.floor(metrics.uptimeSeconds/86400)} ${Math.floor(metrics.uptimeSeconds/86400)===1?"day":"days"}`]] as const).map(([label,value])=><div key={label} className="rounded border border-border p-2"><div className="text-muted-foreground">{label}</div><div className="mt-1 font-medium">{value}</div></div>)}

@@ -26,9 +26,27 @@ Open **Servers**, select a saved server using Monitor or Docker, then choose **O
 
 ## Scheduled snapshots
 
-Choose **Schedule backups** for a ready instance. Select daily or one weekday, a UTC time and a retention count from 1 to 90. Select **Off** to disable the timer. Each run briefly stops a running application and uses the same database, attachment and addon checks as a manual backup. Schedule a maintenance window and stagger large instances. A failed snapshot leaves previous backups in place. Successful snapshots rotate only scheduled ZIPs for the same instance.
+Choose **Schedule backups** for a ready instance. Select daily or one weekday, a UTC time and a retention count from 1 to 90. Use **Add time (UTC)** for up to 24 different times or weekdays with one shared retention count. Duplicate or overlapping times are rejected. Leave enough time for each backup and upload to finish. A systemd timer skips a trigger if its service is already running. Use **Schedules** to see active policies, all times and the last result, then **View scheduled ZIPs** to filter the backup directory. Select **Off** to disable the timer. Each run briefly stops a running application and uses the same database, attachment and addon checks as a manual backup. Schedule a maintenance window and stagger large instances. A failed snapshot leaves previous backups in place. Successful snapshots rotate only scheduled ZIPs for the same instance.
 
 The VPS needs systemd and /usr/bin/python3. Studio installs a private worker under /var/lib/social-medea/schedules per instance. Re-save schedules after upgrading Studio to update those workers. Timers run with the desktop closed and skip missed times during downtime. Refresh the directory for the last attempt. Check next runs with `systemctl list-timers 'studio-odoo-*'` and review a failure with `journalctl -u studio-odoo-INSTANCE_UUID.service`. Disable schedules before retiring an Orbit installation.
+
+## Instance management
+
+Click the domain to open a published instance over HTTPS in your browser. Private instances require an SSH tunnel. The **Manage instance** menu (three dots) contains the following controls.
+
+- **Rename instance** updates the display name. Container names, storage paths, prior archives and the instance ID stay unchanged.
+- **All options** reads the running image’s configuration registry and the explicit options in odoo.conf. Filter by option name. Edit supported resource, cron, database pool, logging, email and related values. Infrastructure, paths, unsafe startup switches and unrecognized extensions are locked. Credentials are hidden. The SMTP password is write-only. Review changes during a maintenance window. Saving restarts Odoo and runs a login health check.
+- **Extra addons** lists module paths discovered from manifests on disk. This includes modules that have not been installed in the database.
+- **Instance logs** reads the latest 50 to 1,000 lines with a 96 KB tail limit. Refresh on demand. Common secret patterns are filtered. Treat all log output as sensitive.
+- **Reset master password** updates the Odoo database manager password using salted PBKDF2-SHA512 and restarts Odoo. It does not change application user passwords or expose the database manager publicly.
+
+## Cloudflare R2 copies
+
+1. Install a current rclone on the VPS and create a private Cloudflare R2 bucket. Create an object read/write API token limited to that bucket. Use the S3 access key ID and secret key.
+2. Select **Manage instance → Cloudflare R2** and enter the account ID, bucket and keys. Saving tests bucket listing and updates the existing timer worker. Only the standard account endpoint is supported. The root-only rclone configuration under /var/lib/social-medea/r2 contains the keys in plaintext. Secure the VPS and disk.
+3. Create a manual snapshot to verify write access. The app copies new manual, final and scheduled ZIPs to `studio/<instance UUID>/<backup UUID>.zip` and checks the remote byte count. A verified copy shows the bucket in the local backup directory. Use **Copy to R2** to retry a local backup for that instance.
+4. A failed upload keeps the local ZIP and skips that run’s rotation. Use R2 lifecycle policies for separate cloud retention. Disconnecting, deleting an instance, deleting a local ZIP and automatic rotation leave R2 objects intact. The bucket label records the last successful copy, not current object availability.
+5. To recover from R2, download the trusted ZIP from the bucket and use **Upload ZIP**. Test a complete restore before relying on these copies.
 
 ## Restored stylesheets
 
@@ -51,6 +69,7 @@ pnpm run typecheck
 pnpm run lint
 pnpm exec vitest run --config config/vitest.config.ts tests/features/servers
 python3 -B tests/features/servers/test_odoo_worker.py
+python3 -B tests/features/servers/test_postgres_worker.py
 pnpm exec vite build
 ```
 

@@ -6,6 +6,9 @@ import path from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import type { ManagedServer, ServerDraft, ServerMetrics, ServerProbe } from '../../src/features/servers/types'
 import { getServerManagementScope } from '../auth/session-manager'
+import { pgRequest } from '../../src/features/servers/postgres'
+import { choosePg, runPg } from './postgres'
+import type { z } from 'zod'
 import { odooRequest } from '../../src/features/servers/odoo'
 import { chooseOperation, runOdoo } from './odoo'
 import { dockerRequest, runDocker } from './docker'
@@ -274,34 +277,55 @@ export function registerManagedServerIPC(isTrustedSender: TrustedSender): void {
     return result
   })
 
-  register('odoo', async (workspaceId, raw) => {
-    if (typeof workspaceId !== 'string' || !workspaceId || workspaceId.length > 256) throw new Error('Invalid workspace.')
-    const parsed = odooRequest.safeParse(raw)
-    if (!parsed.success) throw new Error('Invalid Odoo request. Check the supplied fields.')
-    const request = parsed.data
-    const scope = await getScope(workspaceId)
-    const stored = await readOwned(scope,request.serverId)
-    const config = validateServer(stored)
-    const fingerprint = validateFingerprint(stored.fingerprint)
-    const selection = await chooseOperation(request,config.username + '@' + config.host + ':' + config.port)
-    if (!selection) return {canceled:true}
-    const authorize = async () => {
-      await verifyScope(workspaceId,scope)
-      const current = await readOwned(scope,request.serverId)
-      if (current.updatedAt !== stored.updatedAt || current.fingerprint !== fingerprint) {
-        throw new Error('Server configuration changed. Refresh and retry.')
+  function managed<T extends { serverId: string; op: string }, R>(
+    channel: string,
+    schema: z.ZodType<T>,
+    choose: (request: T, host: string) => Promise<{ file?: string } | null>,
+    run: (
+      client: InstanceType<typeof Client>,
+      request: T,
+      file: string | undefined,
+      authorize: () => Promise<void>,
+    ) => Promise<R>,
+  ) {
+    register(channel, async (workspaceId, raw) => {
+      if (typeof workspaceId !== 'string' || !workspaceId || workspaceId.length > 256)
+        throw new Error('Invalid workspace.')
+      const parsed = schema.safeParse(raw)
+      if (!parsed.success) throw new Error('Invalid server request. Check the supplied fields.')
+      const request = parsed.data
+      const scope = await getScope(workspaceId)
+      const stored = await readOwned(scope, request.serverId)
+      const config = validateServer(stored)
+      const fingerprint = validateFingerprint(stored.fingerprint)
+      const selection = await choose(request, config.username + '@' + config.host + ':' + config.port)
+      if (!selection) return { canceled: true }
+      const authorize = async () => {
+        await verifyScope(workspaceId, scope)
+        const current = await readOwned(scope, request.serverId)
+        if (current.updatedAt !== stored.updatedAt || current.fingerprint !== fingerprint) {
+          throw new Error('Server configuration changed. Refresh and retry.')
+        }
       }
-    }
-    if (request.op !== 'list') await authorize()
-    const result = await withSSH(config,stored.secret,fingerprint,(client,closed) =>
-      runOdoo(client,request,selection.file,async () => {
-        if (request.op !== 'list') await authorize()
-        if (closed()) throw new Error('SSH connection expired.')
-      }), request.op === 'list' ? 60000 : 2 * 60 * 60 * 1000)
-    if (!result.trusted) throw new Error('Server fingerprint changed. Connection blocked.')
-    await verifyScope(workspaceId,scope)
-    return result.value
-  })
+      if (request.op !== 'list') await authorize()
+      const result = await withSSH(
+        config,
+        stored.secret,
+        fingerprint,
+        (client, closed) =>
+          run(client, request, selection.file, async () => {
+            if (request.op !== 'list') await authorize()
+            if (closed()) throw new Error('SSH connection expired.')
+          }),
+        request.op === 'list' ? 60000 : 2 * 60 * 60 * 1000,
+      )
+      if (!result.trusted) throw new Error('Server fingerprint changed. Connection blocked.')
+      await verifyScope(workspaceId, scope)
+      return result.value
+    })
+  }
+  managed('odoo', odooRequest, chooseOperation, runOdoo)
+  managed('postgres', pgRequest, choosePg, runPg)
 
   register('docker', async (workspaceId, raw) => {
     if (typeof workspaceId !== 'string' || !workspaceId || workspaceId.length > 256) throw new Error('Invalid workspace.')

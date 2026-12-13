@@ -2,6 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Archive,
+  ExternalLink,
+  Ellipsis,
+  Cloud,
   Boxes,
   CalendarClock,
   Trash2,
@@ -19,15 +22,28 @@ import {
 import { IconButton } from '@/components/common/IconButton'
 import { Button } from '@/components/ui/button'
 import type { ManagedServer } from './types'
-import { odooRequest, type OdooInventory, type OdooRequest } from './odoo'
+import { odooRequest, type Details, type OdooInventory, type OdooRequest } from './odoo'
 
 type Instance = OdooInventory['instances'][number]
 type Backup = OdooInventory['backups'][number]
 type Panel =
   | { kind: 'create' }
   | { kind: 'restore' | 'deleteBackup'; backup: Backup }
-  | { kind: 'configure' | 'domain' | 'deleteInstance' | 'schedule' | 'repair'; instance: Instance }
+  | {
+      kind: 'manage' | 'configure' | 'domain' | 'deleteInstance' | 'schedule' | 'repair'
+      instance: Instance
+    }
 const labels = {
+  manage: 'Manage instance',
+  rename: 'Rename instance',
+  open: 'Open Odoo',
+  addons: 'Extra addons',
+  master: 'Reset master password',
+  logs: 'Instance logs',
+  storage: 'Cloudflare R2',
+  mirror: 'Copy to R2',
+  options: 'All options',
+  applyOptions: 'Save options',
   deleteInstance: 'Delete instance',
   deleteBackup: 'Delete backup',
   repair: 'Repair web assets',
@@ -50,6 +66,7 @@ function size(bytes: number) {
 }
 
 export function OdooPanel({ workspaceId, server }: { workspaceId: string; server: ManagedServer }) {
+  const [scheduled, setScheduled] = useState(false)
   const [backups, showBackups] = useState(false)
   const [search, setSearch] = useState('')
   const [panel, setPanel] = useState<Panel | null>(null)
@@ -92,6 +109,7 @@ export function OdooPanel({ workspaceId, server }: { workspaceId: string; server
         setMessage('Operation canceled.')
         return
       }
+      if (op === 'open') return
       setMessage(
         labels[op] +
           ' completed.' +
@@ -103,11 +121,12 @@ export function OdooPanel({ workspaceId, server }: { workspaceId: string; server
       )
       setPanel(null)
       setSearch('')
-      showBackups(['backup', 'upload', 'download', 'deleteBackup'].includes(op))
+      if (!['mirror', 'download', 'deleteBackup', 'schedule'].includes(op)) setScheduled(false)
+      showBackups(['backup', 'upload', 'download', 'deleteBackup', 'mirror'].includes(op))
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Odoo operation failed.')
     } finally {
-      if (op !== 'download') await cache.invalidateQueries({ queryKey: key })
+      if (op !== 'download' && op !== 'open') await cache.invalidateQueries({ queryKey: key })
       setPending(null)
     }
   }
@@ -117,12 +136,15 @@ export function OdooPanel({ workspaceId, server }: { workspaceId: string; server
     setPanel(next)
   }
   function switchView(value: boolean) {
+    setScheduled(false)
     showBackups(value)
     setSearch('')
     open(null)
   }
   const data = directory.isError ? undefined : directory.data
-  const rows = backups ? data?.backups : data?.instances
+  const rows = backups
+    ? data?.backups.filter((b) => !scheduled || b.scheduled)
+    : data?.instances.filter((r) => !scheduled || r.schedule)
   const visible = rows?.filter((row) =>
     Object.values(row).join(' ').toLowerCase().includes(search.toLowerCase()),
   )
@@ -134,8 +156,8 @@ export function OdooPanel({ workspaceId, server }: { workspaceId: string; server
         <Button
           size="sm"
           disabled={busy}
-          variant={!backups ? 'secondary' : 'ghost'}
-          aria-pressed={!backups}
+          variant={!backups && !scheduled ? 'secondary' : 'ghost'}
+          aria-pressed={!backups && !scheduled}
           onClick={() => switchView(false)}
         >
           <Boxes />
@@ -144,13 +166,40 @@ export function OdooPanel({ workspaceId, server }: { workspaceId: string; server
         <Button
           size="sm"
           disabled={busy}
-          variant={backups ? 'secondary' : 'ghost'}
-          aria-pressed={backups}
+          variant={backups && !scheduled ? 'secondary' : 'ghost'}
+          aria-pressed={backups && !scheduled}
           onClick={() => switchView(true)}
         >
           <Archive />
           Backups · {data?.backups.length ?? '—'}
         </Button>
+        <Button
+          size="sm"
+          disabled={busy}
+          variant={scheduled ? 'secondary' : 'ghost'}
+          aria-pressed={scheduled}
+          onClick={() => {
+            switchView(false)
+            setScheduled(true)
+          }}
+        >
+          <CalendarClock />
+          Schedules · {data?.instances.filter((i) => i.schedule).length ?? '—'}
+        </Button>
+        {scheduled && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => {
+              showBackups(!backups)
+              open(null)
+              setSearch('')
+            }}
+          >
+            {backups ? 'View schedules' : 'View scheduled ZIPs'}
+          </Button>
+        )}
         <input
           type="search"
           aria-label="Search Odoo"
@@ -235,10 +284,20 @@ export function OdooPanel({ workspaceId, server }: { workspaceId: string; server
                       <span className="text-[11px] text-muted-foreground">
                         {'source' in row ? row.source + ' · ' : ''}
                         {row.id.slice(0, 8)}
+                        {row.r2 && (
+                          <span className="block" title={row.r2}>
+                            R2 · {row.r2}
+                          </span>
+                        )}
                         {'sha256' in row && row.scheduled && ' · Scheduled'}
                         {'source' in row && row.schedule && (
                           <span className="block">
-                            {row.schedule.day} {row.schedule.time} UTC · Keep {row.schedule.keep}
+                            {[row.schedule, ...(row.schedule.additional ?? [])].map((slot) => (
+                              <span key={slot.day + slot.time} className="block">
+                                {slot.day} {slot.time} UTC
+                              </span>
+                            ))}
+                            Keep {row.schedule.keep}
                             {row.schedule.last && (
                               <span
                                 className={
@@ -271,6 +330,17 @@ export function OdooPanel({ workspaceId, server }: { workspaceId: string; server
                               disabled={busy}
                               onClick={() => run({ op: 'download', serverId, id: row.id })}
                             />
+                            {row.instanceId &&
+                              data?.instances.some((i) => i.id === row.instanceId && i.r2) && (
+                                <IconButton
+                                  icon={Cloud}
+                                  label="Copy to R2"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    run({ op: 'mirror', serverId, id: row.instanceId, backupId: row.id })
+                                  }
+                                />
+                              )}
                             <IconButton
                               icon={RotateCcw}
                               label="Restore as new instance"
@@ -303,10 +373,27 @@ export function OdooPanel({ workspaceId, server }: { workspaceId: string; server
                           {row.port}
                         </td>
                         <td className={cell} title={row.domain}>
-                          {row.domain || 'Private'}
+                          {row.domain ? (
+                            <button
+                              className="inline-flex items-center gap-1 underline"
+                              disabled={busy}
+                              onClick={() => run({ serverId, id: row.id, op: 'open' })}
+                            >
+                              {row.domain}
+                              <ExternalLink size={12} />
+                            </button>
+                          ) : (
+                            'Private'
+                          )}
                         </td>
                         <td>
                           <div className="flex">
+                            <IconButton
+                              icon={Ellipsis}
+                              label="Manage instance"
+                              disabled={busy || !['running', 'exited'].includes(row.state)}
+                              onClick={() => open({ kind: 'manage', instance: row })}
+                            />
                             <IconButton
                               icon={Archive}
                               label="Back up with addons"
@@ -368,9 +455,13 @@ export function OdooPanel({ workspaceId, server }: { workspaceId: string; server
               <p className="p-4 text-muted-foreground">
                 {search
                   ? 'No matches.'
-                  : backups
-                    ? 'No remote backups. Upload a ZIP or back up an instance.'
-                    : 'No managed instances. Install Odoo or upload a backup.'}
+                  : scheduled
+                    ? backups
+                      ? 'No scheduled ZIPs yet.'
+                      : 'Use the calendar icon on an instance to add a schedule.'
+                    : backups
+                      ? 'No remote backups. Upload a ZIP or back up an instance.'
+                      : 'No managed instances. Install Odoo or upload a backup.'}
               </p>
             )}
           </div>
@@ -380,7 +471,19 @@ export function OdooPanel({ workspaceId, server }: { workspaceId: string; server
               : 'Studio and Orbit instances · Loopback ports only · Backups temporarily stop Odoo and include its database, filestore and extra addons.'}
           </p>
         </div>
+        {panel?.kind === 'manage' && (
+          <Management
+            key={panel.instance.id}
+            instance={panel.instance}
+            workspaceId={workspaceId}
+            serverId={serverId}
+            busy={busy}
+            close={() => open(null)}
+            submit={(values) => run({ ...values, id: panel.instance.id, serverId })}
+          />
+        )}
         {panel &&
+          panel.kind !== 'manage' &&
           data &&
           (!unavailable || panel.kind === 'deleteBackup' || panel.kind === 'schedule') && (
             <OdooForm
@@ -417,6 +520,9 @@ function OdooForm({
   const instance = 'instance' in panel ? panel.instance : null
   const schedule = instance?.schedule
   const [day, setDay] = useState<string>(schedule?.day ?? 'daily')
+  const [additional, setAdditional] = useState<{ day: string; time: string }[]>(
+    schedule?.additional ?? [],
+  )
   const target = 'backup' in panel ? panel.backup : instance
   const deleting = op === 'deleteBackup' || op === 'deleteInstance'
   const settings = 'instance' in panel ? panel.instance.settings : null
@@ -435,7 +541,15 @@ function OdooForm({
       submit({
         op,
         id: instance?.id,
-        settings: day === 'off' ? null : { day, time: f.get('time'), keep: Number(f.get('keep')) },
+        settings:
+          day === 'off'
+            ? null
+            : {
+                day,
+                time: f.get('time'),
+                ...(additional.length ? { additional } : {}),
+                keep: Number(f.get('keep')),
+              },
       })
     else if (op === 'configure' && 'instance' in panel)
       submit({
@@ -531,7 +645,7 @@ function OdooForm({
           <>
             <p className="text-destructive">
               {instance
-                ? 'Permanently remove both containers, database, files, addons, configuration, schedule and Studio route. Existing backups are kept.'
+                ? 'Permanently remove both containers, database, files, addons, configuration, schedule and Studio route. Existing local backups and R2 objects are kept.'
                 : 'Permanently remove ' + target.name + ' from remote backup storage.'}
             </p>
             {instance && instance.state !== 'deleting' && (
@@ -577,6 +691,51 @@ function OdooForm({
                     defaultValue={schedule?.time ?? '02:00'}
                   />
                 </label>
+                {additional.map((slot, index) => (
+                  <div className="flex items-center gap-1" key={index}>
+                    <select
+                      aria-label={'Frequency ' + (index + 2)}
+                      className={field}
+                      value={slot.day}
+                      onChange={(e) =>
+                        setAdditional(
+                          additional.map((s, i) => (i === index ? { ...s, day: e.target.value } : s)),
+                        )
+                      }
+                    >
+                      {['daily', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => (
+                        <option key={d}>{d}</option>
+                      ))}
+                    </select>
+                    <input
+                      required
+                      type="time"
+                      className={field}
+                      aria-label={'UTC time ' + (index + 2)}
+                      value={slot.time}
+                      onChange={(e) =>
+                        setAdditional(
+                          additional.map((s, i) => (i === index ? { ...s, time: e.target.value } : s)),
+                        )
+                      }
+                    />
+                    <IconButton
+                      icon={X}
+                      label="Remove time"
+                      onClick={() => setAdditional(additional.filter((_, i) => i !== index))}
+                    />
+                  </div>
+                ))}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  type="button"
+                  disabled={additional.length >= 23}
+                  onClick={() => setAdditional([...additional, { day, time: '' }])}
+                >
+                  <Plus />
+                  Add time (UTC)
+                </Button>
                 <label>
                   Scheduled backups to keep
                   <input
@@ -589,6 +748,9 @@ function OdooForm({
                     required
                   />
                 </label>
+                <p>
+                  Retention is shared across these times. Configure Cloudflare R2 under Manage instance.
+                </p>
                 <p>
                   Runs on this server via systemd while Studio is closed. Odoo stops briefly. After
                   success, older scheduled ZIPs for this instance are removed. Manual backups and uploads
@@ -669,7 +831,10 @@ function OdooForm({
                 ))}
               </select>
             </label>
-            <p className="text-muted-foreground">Saving restarts Odoo and checks the login page.</p>
+            <p className="text-muted-foreground">
+              Saving restarts Odoo and checks the login page. For advanced settings use Manage instance →
+              All options.
+            </p>
           </>
         )}
         {op === 'domain' && (
@@ -694,5 +859,312 @@ function OdooForm({
         </Button>
       </fieldset>
     </form>
+  )
+}
+
+const sections = ['rename', 'options', 'addons', 'logs', 'master', 'storage'] as const
+function Management({
+  instance,
+  workspaceId,
+  serverId,
+  close,
+  busy,
+  submit,
+}: {
+  instance: Instance
+  workspaceId: string
+  serverId: string
+  close: () => void
+  busy: boolean
+  submit: (v: Record<string, unknown>) => void
+}) {
+  const [section, setSection] = useState<(typeof sections)[number]>('rename')
+  const [lines, setLines] = useState(200)
+  const [search, setSearch] = useState('')
+  const [problem, setProblem] = useState('')
+  const [changes, setChanges] = useState<Record<string, string>>({})
+  const [disconnect, setDisconnect] = useState(false)
+  const info = useQuery<Details>({
+    queryKey: ['odoo-details', workspaceId, serverId, instance.id, section, lines],
+    enabled: ['logs', 'addons', 'options'].includes(section),
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    queryFn: async () => {
+      const request = odooRequest.parse({
+        op: section,
+        id: instance.id,
+        serverId,
+        ...(section === 'logs' ? { lines } : {}),
+      })
+      const result = await window.desktopManagedServers?.odoo(workspaceId, request)
+      if (!result?.details) throw new Error('Instance details unavailable.')
+      return result.details
+    },
+  })
+  const data = info.data
+  function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const f = new FormData(e.currentTarget)
+    setProblem('')
+    if (section === 'rename') submit({ op: section, name: f.get('name') })
+    if (section === 'master') {
+      if (f.get('password') !== f.get('repeat')) {
+        setProblem('Passwords do not match.')
+        return
+      }
+      submit({ op: section, password: f.get('password') })
+    }
+    if (section === 'storage')
+      submit({ op: section, settings: disconnect ? null : Object.fromEntries(f) })
+    if (section === 'options') submit({ op: 'applyOptions', changes })
+  }
+  return (
+    <div className="w-[26rem] max-w-full space-y-3 rounded-md border p-3">
+      <div className="flex items-center justify-between">
+        <strong className="truncate">
+          {instance.name} · {instance.version}
+        </strong>
+        <IconButton icon={X} label="Close instance management" disabled={busy} onClick={close} />
+      </div>
+      <div className="flex flex-wrap gap-1">
+        {sections.map((k) => (
+          <Button
+            key={k}
+            size="sm"
+            variant={k === section ? 'secondary' : 'ghost'}
+            disabled={busy || (instance.state !== 'running' && ['master', 'options'].includes(k))}
+            onClick={() => {
+              setSection(k)
+              setProblem('')
+              setSearch('')
+            }}
+          >
+            {labels[k]}
+          </Button>
+        ))}
+      </div>
+      {info.isFetching && <p>Loading…</p>}
+      {(info.error || problem) && (
+        <p role="alert" className="text-destructive">
+          {problem || info.error?.message}
+        </p>
+      )}
+      <form key={section} onSubmit={save}>
+        <fieldset className="flex flex-col gap-3" disabled={busy}>
+          {section === 'rename' && (
+            <label>
+              Instance display name
+              <input
+                required
+                name="name"
+                className={field}
+                maxLength={60}
+                minLength={2}
+                defaultValue={instance.name}
+              />
+            </label>
+          )}
+          {section === 'master' && (
+            <>
+              <p>
+                Changes the Odoo database manager password and restarts Odoo. User logins stay the same.
+              </p>
+              <label>
+                New master password
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  name="password"
+                  className={field}
+                  minLength={14}
+                  maxLength={256}
+                  required
+                />
+              </label>
+              <label>
+                Repeat master password
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  name="repeat"
+                  className={field}
+                  minLength={14}
+                  maxLength={256}
+                  required
+                />
+              </label>
+            </>
+          )}
+          {section === 'storage' && (
+            <>
+              {instance.r2 && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={disconnect}
+                    onChange={(e) => setDisconnect(e.target.checked)}
+                  />{' '}
+                  Disconnect {instance.r2} and keep existing objects
+                </label>
+              )}
+              {!disconnect && (
+                <>
+                  <p>
+                    Requires rclone on the VPS. Use a private bucket and a bucket-scoped object
+                    read/write token. ZIPs contain sensitive data.
+                  </p>
+                  <label>
+                    Cloudflare account ID
+                    <input required className={field} name="account" autoComplete="off" />
+                  </label>
+                  <label>
+                    R2 bucket
+                    <input required className={field} name="bucket" defaultValue={instance.r2 ?? ''} />
+                  </label>
+                  <label>
+                    Access key ID
+                    <input required className={field} autoComplete="off" name="access" />
+                  </label>
+                  <label>
+                    Secret access key
+                    <input
+                      required
+                      className={field}
+                      type="password"
+                      autoComplete="new-password"
+                      name="secret"
+                    />
+                  </label>
+                  <p>
+                    Root-only credentials stay on the VPS. New backups also go to studio/{instance.id}/.
+                    Set object expiry in R2 separately.
+                  </p>
+                </>
+              )}
+            </>
+          )}
+          {section === 'logs' && (
+            <>
+              <div className="flex items-center gap-2">
+                <select
+                  aria-label="Odoo log lines"
+                  className={field}
+                  value={lines}
+                  onChange={(e) => setLines(Number(e.target.value))}
+                >
+                  {[50, 100, 200, 500, 1000].map((n) => (
+                    <option key={n} value={n}>
+                      {n} lines
+                    </option>
+                  ))}
+                </select>
+                <IconButton
+                  icon={RefreshCw}
+                  label="Reload logs"
+                  disabled={info.isFetching}
+                  onClick={() => void info.refetch()}
+                />
+              </div>
+              <p>Latest 96 KB. Logs can contain customer data.</p>
+              {data?.kind === 'logs' && (
+                <pre className="max-h-[55vh] overflow-auto rounded bg-muted p-2 text-[11px]">
+                  {data.logs || 'No output.'}
+                </pre>
+              )}
+            </>
+          )}
+          {(section === 'addons' || section === 'options') && (
+            <input
+              className={field}
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={'Filter ' + section}
+              aria-label={'Filter ' + section}
+            />
+          )}
+          {data?.kind === 'addons' && (
+            <>
+              <p>{data.addons.length} modules found under /mnt/extra-addons</p>
+              <ul className="max-h-[46vh] overflow-auto">
+                {data.addons
+                  .filter((p) => p.toLowerCase().includes(search.toLowerCase()))
+                  .map((p) => (
+                    <li key={p} className="break-all border-t py-1 font-mono">
+                      {p}
+                    </li>
+                  ))}
+              </ul>
+            </>
+          )}
+          {data?.kind === 'options' && (
+            <>
+              <p>
+                Image defaults and configured values. Studio-managed settings and credentials are locked.
+                Saving restarts Odoo.
+              </p>
+              <div className="max-h-[45vh] space-y-2 overflow-auto">
+                {data.options
+                  .filter((o) => o.name.includes(search.toLowerCase()))
+                  .map((o) => {
+                    const value = changes[o.name] ?? o.value
+                    function change(v: string) {
+                      const next = { ...changes }
+                      if (v === o.value) delete next[o.name]
+                      else next[o.name] = v
+                      setChanges(next)
+                    }
+                    return (
+                      <label key={o.name} className="block font-mono">
+                        {o.name}{' '}
+                        <span className="text-muted-foreground">
+                          {!o.editable ? 'locked' : o.explicit ? 'configured' : 'default'}
+                        </span>
+                        {o.choices.length && o.editable ? (
+                          <select
+                            className={field}
+                            value={value}
+                            onChange={(e) => change(e.target.value)}
+                          >
+                            {Array.from(new Set([o.value, ...o.choices])).map((c) => (
+                              <option key={c}>{c}</option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            className={field}
+                            value={value}
+                            type={o.name === 'smtp_password' ? 'password' : 'text'}
+                            autoComplete="new-password"
+                            placeholder={
+                              o.name === 'smtp_password' ? 'Leave blank to keep current password' : ''
+                            }
+                            readOnly={!o.editable}
+                            onChange={(e) => change(e.target.value)}
+                          />
+                        )}
+                      </label>
+                    )
+                  })}
+              </div>
+              <Button size="sm" type="submit" disabled={!Object.keys(changes).length}>
+                Save options · {Object.keys(changes).length}
+              </Button>
+            </>
+          )}
+          {['rename', 'master', 'storage'].includes(section) && (
+            <Button size="sm" type="submit">
+              <Save />
+              {section === 'storage'
+                ? disconnect
+                  ? 'Disconnect R2'
+                  : 'Verify and save R2'
+                : labels[section]}
+            </Button>
+          )}
+        </fieldset>
+      </form>
+    </div>
   )
 }

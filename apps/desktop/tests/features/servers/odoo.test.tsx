@@ -96,13 +96,15 @@ it('lists Orbit instances, backs up and restores to a separate instance', async 
     await screen.findByText('Existing')
     expect(screen.getByLabelText('Delete in Orbit').hasAttribute('disabled')).toBe(true)
     fireEvent.click(screen.getByLabelText('Schedule backups'))
+    fireEvent.click(screen.getByText('Add time (UTC)'))
+    fireEvent.change(screen.getByLabelText('UTC time 2'), { target: { value: '17:30' } })
     fireEvent.submit(screen.getByLabelText('Time (UTC)').closest('form')!)
     await screen.findByText(/Schedule backups completed/)
     expect(odoo).toHaveBeenCalledWith('demo', {
       serverId: id,
       op: 'schedule',
       id,
-      settings: { day: 'daily', time: '02:00', keep: 7 },
+      settings: { day: 'daily', time: '02:00', additional: [{ day: 'daily', time: '17:30' }], keep: 7 },
     })
     fireEvent.click(screen.getByLabelText('Back up with addons'))
     await screen.findByText('Saved')

@@ -9,6 +9,7 @@ import { registerManagedServerIPC } from '../../../electron/servers/server-ipc'
 
 const mocks = vi.hoisted(() => ({
   handle: vi.fn(),
+  external: vi.fn(),
   confirm: vi.fn(),
   open: vi.fn(),
   save: vi.fn(),
@@ -20,6 +21,7 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock('electron', () => ({
   app: { on: vi.fn() },
+  shell: { openExternal: mocks.external },
   dialog: { showMessageBox: mocks.confirm, showOpenDialog: mocks.open, showSaveDialog: mocks.save },
   ipcMain: { handle: mocks.handle },
 }))
@@ -241,4 +243,51 @@ it('streams Odoo uploads and verifies downloads before replacing the destination
   } finally {
     await fs.rm(dir, { recursive: true, force: true })
   }
+})
+
+it('opens only a verified instance HTTPS domain and refuses renderer URLs', async () => {
+  const body = { serverId, id: serverId, op: 'open' }
+  await expect(call({ ...body, url: 'file:///test' }, true, 'odoo')).rejects.toThrow()
+  reply('{"domain":"javascript:bad"}')
+  await expect(call(body, true, 'odoo')).rejects.toThrow()
+  expect(mocks.external).not.toHaveBeenCalled()
+  reply('{"domain":"erp.example.org"}')
+  await call(body, true, 'odoo')
+  expect(mocks.external).toHaveBeenCalledWith('https://erp.example.org/web')
+})
+it('protects PostgreSQL IPC with sender, workspace, confirmation and pinned host checks', async () => {
+  const body = {
+    serverId,
+    id: serverId,
+    op: 'access',
+    username: 'demo',
+    access: 'reader',
+    password: 'private-db-example-123',
+  }
+  await expect(call(body, false, 'postgres')).rejects.toThrow('Unauthorized')
+  mocks.scope.mockRejectedValueOnce(new Error('owner only'))
+  await expect(call(body, true, 'postgres')).rejects.toThrow('owner')
+  mocks.confirm.mockResolvedValueOnce({ response: 0 })
+  expect(await call(body, true, 'postgres')).toEqual({ canceled: true })
+  expect(JSON.stringify(mocks.confirm.mock.calls)).not.toContain(body.password)
+  expect(mocks.connect).not.toHaveBeenCalled()
+  mocks.connect.mockReturnValue('ff'.repeat(32))
+  await expect(call(body, true, 'postgres')).rejects.toThrow('fingerprint')
+  expect(mocks.command).not.toHaveBeenCalled()
+})
+it.each([
+  { op: 'access', username: 'admin;drop', access: 'writer' },
+  { op: 'access', username: 'demo', access: 'superuser' },
+  { op: 'settings', settings: { connections: 0 } },
+  { op: 'sql', statement: 'select 1' },
+])('rejects unsafe PostgreSQL requests', async (request) => {
+  await expect(call({ ...request, serverId, id: serverId }, true, 'postgres')).rejects.toThrow()
+  expect(mocks.connect).not.toHaveBeenCalled()
+})
+it('limits PostgreSQL inventory to the private typed response', async () => {
+  reply('[]')
+  expect(await call({ serverId, op: 'list' }, true, 'postgres')).toEqual({ databases: [] })
+  expect(mocks.command.mock.calls[0][0]).toBe('python3 -I -')
+  reply('[{"password":"private"}]')
+  await expect(call({ serverId, op: 'list' }, true, 'postgres')).rejects.toThrow()
 })
