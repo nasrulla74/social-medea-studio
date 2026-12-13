@@ -248,6 +248,8 @@ def inventory():
             try:
                 m = instance(base)
                 status = m.get("status")
+                if status == "deleted":
+                    continue
                 state = (
                     states.get(
                         m["applicationContainer"], "unknown" if "dockerWarning" in result else "missing"
@@ -263,6 +265,7 @@ def inventory():
                         "source": "Orbit" if root == ORBIT else "Studio",
                         "state": state or "unknown",
                         "port": m["httpPort"],
+                        "schedule": schedule_info(base.name),
                         "domain": domain_of(base),
                         "settings": settings(base) if status == "ready" else None,
                     }
@@ -350,7 +353,7 @@ def inspect_zip(archive):
 
 
 @archive_limit()
-def publish(key, name, expected=None):
+def publish(key, name, expected=None, *, instance_id=None, scheduled=False):
     path = private(STORE / (key + ".part"))
     try:
         require(0 < path.stat().st_size <= 20 * GIB, "Archive exceeds the 20 GiB limit.")
@@ -368,6 +371,8 @@ def publish(key, name, expected=None):
             "sha256": sha,
             "addons": addons,
         }
+        if instance_id:
+            meta.update(instanceId=instance_id, scheduled=scheduled)
         os.replace(path, STORE / (key + ".zip"))
         atomic(STORE / (key + ".json"), meta)
         return {"id": key}
@@ -426,7 +431,7 @@ def verify_files(db, root):
                 require(h.hexdigest() == match[2].decode(), "Filestore checksum mismatch.")
 
 
-def backup(base, m):
+def backup(base, m, scheduled=False):
     key = str(uuid.uuid4())
     app, db = m["applicationContainer"], m["databaseContainer"]
     volume = Path(capture("volume", "inspect", "--format", "{{.Mountpoint}}", m["dataVolume"]))
@@ -490,7 +495,7 @@ def backup(base, m):
                     docker(
                         "start", app, message="Odoo could not resume. Check the container immediately."
                     )
-        return publish(key, m["name"])
+        return publish(key, m["name"], instance_id=base.name, scheduled=scheduled)
     finally:
         path.unlink(missing_ok=True)
 
@@ -673,7 +678,7 @@ db_name = odoo
 dbfilter = ^odoo$
 list_db = False
 data_dir = /var/lib/odoo
-addons_path = /mnt/extra-addons
+addons_path = {addon_paths(stage / "addons") if (stage / "addons").is_dir() else "/mnt/extra-addons"}
 http_interface = 0.0.0.0
 http_port = 8069
 workers = 2
@@ -797,7 +802,7 @@ log_level = info
         raise
 
 
-def configure(base, m, updates):
+def configure(base, m, updates, rebuild=False):
     path = base / "odoo.conf"
     cfg = config(base)
     old, gid = path.read_text(), path.stat().st_gid
@@ -813,6 +818,8 @@ def configure(base, m, updates):
 
     try:
         apply(output.getvalue())
+        if rebuild:
+            rebuild_assets(m["applicationContainer"])
     except (Failure, OSError, subprocess.SubprocessError):
         try:
             apply(old)
@@ -972,6 +979,418 @@ def publish_domain(base, m, req):
         raise
 
 
+def addon_index(root):
+    """Map module names to their actual parent directories without importing addon code."""
+    require(root.is_dir() and root.resolve() == root, "Unsafe or missing extra addons folder.")
+    found = {}
+    for folder, dirs, files in os.walk(root):
+        path = Path(folder)
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d != "__pycache__")
+        if "__manifest__.py" not in files or path == root:
+            continue
+        dirs.clear()
+        relative = path.relative_to(root)
+        require(
+            path.resolve() == path
+            and all(re.fullmatch(r"[A-Za-z0-9_. -]+", part) for part in relative.parts),
+            "Unsafe addon path. Check repository directory names.",
+        )
+        require(path.name not in found, "Duplicate addon found: " + path.name[:80])
+        found[path.name] = path
+    return found
+
+
+def addon_paths(root, existing=""):
+    paths = [p.strip() for p in existing.split(",") if p.strip()]
+    paths.append("/mnt/extra-addons")
+    for module in addon_index(root).values():
+        paths.append(str(Path("/mnt/extra-addons") / module.parent.relative_to(root)))
+    return ",".join(dict.fromkeys(paths))
+
+
+def asset_check(db, root):
+    installed = capture(
+        "exec",
+        db,
+        "psql",
+        "-X",
+        "-U",
+        "odoo",
+        "-d",
+        "odoo",
+        "-Atc",
+        "SELECT 1 FROM ir_module_module WHERE name='om_account_asset' AND state='installed'",
+    )
+    if installed != "1":
+        return
+    module = addon_index(root).get("om_account_asset")
+    require(
+        module and (module / "static/src/scss/account_asset.scss").is_file(),
+        "om_account_asset is installed but account_asset.scss is missing. Select a trusted backup containing the matching addon.",
+    )
+
+
+def recover_asset(base, m, key):
+    meta = metadata(key)
+    require(
+        meta["version"] == m["version"] and meta["addons"],
+        "Choose a backup with addons for this Odoo version.",
+    )
+    archive = STORE / (key + ".zip")
+    require(digest(archive) == meta["sha256"], "Backup checksum mismatch.")
+    root = base / "extra-addons"
+    previous = addon_index(root).get("om_account_asset")
+    stylesheet = Path("static/src/scss/account_asset.scss")
+    target = previous / stylesheet if previous else root / "om_account_asset"
+    require(
+        target.resolve() == target and not target.exists() and not target.is_symlink(),
+        "File already present or unsafe. Try repair with installed files only.",
+    )
+    with tempfile.TemporaryDirectory(dir=base) as temp:
+        stage = Path(temp)
+        require(
+            extract(archive, stage) == m["version"] and (stage / "addons").is_dir(),
+            "Incompatible addon backup.",
+        )
+        module = addon_index(stage / "addons").get("om_account_asset")
+        require(
+            module and (module / "static/src/scss/account_asset.scss").is_file(),
+            "Backup lacks om_account_asset or its stylesheet.",
+        )
+        uid, gid = root.stat().st_uid, root.stat().st_gid
+        if previous:
+            for parent in reversed(target.parents):
+                if previous in parent.parents and not parent.exists():
+                    parent.mkdir()
+                    os.chown(parent, uid, gid)
+                    parent.chmod(0o750)
+            module = module / stylesheet
+        own_tree(module, uid, gid)
+        os.rename(module, target)
+    return target
+
+
+def rebuild_assets(app):
+    # Invalidate generated bundles through the ORM, never arbitrary uploaded attachments.
+    script = b"""bundles = env['ir.attachment'].sudo().search([('url','=like','/web/assets/%'),('res_model','=','ir.ui.view'),('mimetype','in',['text/css','application/javascript','text/javascript'])])
+bundles.unlink()
+env.cr.commit()
+print('STUDIO_ASSETS_REBUILT')
+"""
+    result = docker(
+        "exec",
+        "-i",
+        "--user",
+        "odoo",
+        app,
+        "odoo",
+        "shell",
+        "-c",
+        "/etc/odoo/odoo.conf",
+        "-d",
+        "odoo",
+        "--no-http",
+        stdout=None,
+        data=script,
+        timeout=300,
+        message="Asset rebuild failed. Check Odoo logs and addon dependencies.",
+    )
+    require("STUDIO_ASSETS_REBUILT" in result, "Odoo did not confirm the asset rebuild.")
+
+
+def repair_assets(base, m, backup_id):
+    root = base / "extra-addons"
+    current = config(base)["options"].get("addons_path", "")
+    added = recover_asset(base, m, backup_id) if backup_id else None
+    try:
+        paths = addon_paths(root, current)
+        asset_check(m["databaseContainer"], root)
+        configure(base, m, {"addons_path": paths}, rebuild=True)
+    except Exception:
+        if added:
+            os.rename(added, base / ("unused-addon-" + uuid.uuid4().hex))
+        raise
+
+
+SYSTEMD_RUNTIME = Path("/run/systemd/system")
+UNITS = Path("/etc/systemd/system")
+SCHEDULES = Path("/var/lib/social-medea/schedules")
+
+
+def remove_archive(key):
+    identifier(key)
+    with lock("studio-archive-" + key):
+        metadata(key)
+        zip_path = STORE / (key + ".zip")
+        pending = STORE / (key + ".deleting")
+        os.rename(zip_path, pending)
+        try:
+            (STORE / (key + ".json")).unlink()
+        except OSError:
+            os.rename(pending, zip_path)
+            raise
+        pending.unlink()
+
+
+def rotate(key, keep, latest):
+    candidates = []
+    for path in STORE.glob("*.json"):
+        meta = read(path)
+        if meta.get("scheduled") is True and meta.get("instanceId") == key and path.stem != latest:
+            require(meta["id"] == path.stem, "Backup identifier mismatch.")
+            candidates.append((meta["created"], path.stem))
+    for _, old in sorted(candidates, reverse=True)[keep - 1 :]:
+        remove_archive(old)
+
+
+def schedule_info(key):
+    folder = SCHEDULES / identifier(key)
+    if not (folder / "settings.json").is_file():
+        return None
+    settings = read(folder / "settings.json")
+    if (folder / "result.json").exists():
+        settings["last"] = read(folder / "result.json")
+    return settings
+
+
+def calendar(settings):
+    time_value = settings["time"]
+    day = settings["day"]
+    require(
+        re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", time_value)
+        and day in ("daily", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+        and type(settings["keep"]) is int
+        and 1 <= settings["keep"] <= 90,
+        "Invalid UTC backup schedule.",
+    )
+    return ("" if day == "daily" else day + " ") + "*-*-* " + time_value + ":00 UTC"
+
+
+def save_schedule(base, settings, source=None):
+    key = identifier(base.name)
+    folder = SCHEDULES / key
+    name = "studio-odoo-" + key
+    service, timer = UNITS / (name + ".service"), UNITS / (name + ".timer")
+    marker = "# Social Medea backup " + key + "\n"
+    require(not folder.is_symlink(), "Invalid scheduler path.")
+    if settings is None and not folder.exists() and not timer.exists() and not service.exists():
+        return
+    require(
+        shutil.which("systemctl") and SYSTEMD_RUNTIME.is_dir(), "Scheduled backups require systemd."
+    )
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    private(folder)
+    for unit in (service, timer):
+        require(
+            not unit.is_symlink()
+            and (not unit.exists() or private(unit).read_text().startswith(marker)),
+            "Unmanaged systemd unit. Refusing to replace it.",
+        )
+    runner, config_file = folder / "worker.py", folder / "settings.json"
+    files = (runner, config_file, service, timer)
+    previous = {f: private(f).read_text() if f.exists() else None for f in files}
+    message = "Unable to update the systemd backup timer. Check systemctl."
+
+    def ctl(*args):
+        run(["systemctl", *args], message)
+
+    if settings is not None:
+        when = calendar(settings)
+        require(
+            source and source.startswith('"""Bundled Linux worker.'), "Missing bundled backup program."
+        )
+    try:
+        if timer.exists():
+            ctl("disable", "--now", timer.name)
+        if settings is None:
+            for f in files:
+                f.unlink(missing_ok=True)
+        else:
+            atomic(runner, source + "\nscheduled_run(" + repr(key) + ")\n")
+            atomic(config_file, settings)
+            atomic(
+                service,
+                marker
+                + f"""[Unit]
+Description=Odoo backup {key}
+After=docker.service
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/bin/python3 -I {runner}
+TimeoutStartSec=infinity
+""",
+                0o644,
+            )
+            atomic(
+                timer,
+                marker
+                + f"""[Unit]
+Description=Odoo backup timer {key}
+[Timer]
+OnCalendar={when}
+Persistent=false
+AccuracySec=1min
+[Install]
+WantedBy=timers.target
+""",
+                0o644,
+            )
+        ctl("daemon-reload")
+        if settings is not None:
+            ctl("enable", "--now", timer.name)
+            ctl("is-active", "--quiet", timer.name)
+    except Exception:
+        if timer.exists():
+            run(["systemctl", "disable", "--now", timer.name], message, check=False)
+        for f, content in previous.items():
+            if content is None:
+                f.unlink(missing_ok=True)
+            else:
+                atomic(f, content, 0o644 if f in (timer, service) else 0o600)
+        ctl("daemon-reload")
+        if previous[timer]:
+            ctl("enable", "--now", timer.name)
+        raise
+
+
+def scheduled_run(key):
+    folder = private(SCHEDULES / identifier(key))
+
+    def report(status):
+        atomic(
+            folder / "result.json",
+            {"state": status, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
+        )
+
+    try:
+        report("running")
+        dispatch({"op": "scheduled", "id": key})
+        report("success")
+    except Exception:
+        report("failed")
+        raise
+
+
+def confirm_delete(req):
+    key = identifier(req["id"])
+    require(req.get("confirm") == key[:8], "Type the first eight characters of the selected ID.")
+
+
+def deletion_plan(base, m):
+    p = prefix(base)
+    containers = {}
+    volumes = {}
+    networks = {}
+    for name, volume, destination in (
+        (m["applicationContainer"], p + "-data", "/var/lib/odoo"),
+        (m["databaseContainer"], p + "-postgres", "/var/lib/postgresql/data"),
+    ):
+        info = capture("container", "inspect", "--format", "{{.Id}} {{.Name}} {{json .Mounts}}", name)
+        cid, actual, mounts = info.split(" ", 2)
+        require(
+            re.fullmatch("[a-f0-9]{64}", cid) and actual == "/" + name, "Container identity mismatch."
+        )
+        sources = {
+            mount["Destination"]: mount.get("Name") or mount["Source"] for mount in json.loads(mounts)
+        }
+        require(sources.get(destination) == volume, "Unexpected instance volume.")
+        if name == m["applicationContainer"]:
+            require(
+                sources.get("/mnt/extra-addons") == str(base / "extra-addons")
+                and sources.get("/etc/odoo/odoo.conf") == str(base / "odoo.conf"),
+                "Unexpected instance configuration mounts.",
+            )
+        require(
+            capture("ps", "-aq", "--no-trunc", "--filter", "volume=" + volume) == cid,
+            "Shared or missing instance volume.",
+        )
+        containers[name] = cid
+        volumes[volume] = capture("volume", "inspect", "--format", "{{.CreatedAt}}", volume)
+    for name in (p + "-access", p + "-network"):
+        nid, actual, members = capture(
+            "network", "inspect", "--format", "{{.Id}} {{.Name}} {{json .Containers}}", name
+        ).split(" ", 2)
+        require(
+            actual == name
+            and re.fullmatch("[a-f0-9]{64}", nid)
+            and set(json.loads(members) or {}) <= set(containers.values()),
+            "Shared or unexpected instance network.",
+        )
+        networks[name] = nid
+    return {"containers": containers, "volumes": volumes, "networks": networks}
+
+
+def remove_site(base, m):
+    domain = domain_of(base)
+    site = Path("/etc/nginx/conf.d") / ("studio-" + base.name + ".conf")
+    if not site.exists() and not site.is_symlink():
+        require(not domain or m["status"] == "deleting", "Expected Nginx route is missing.")
+        return
+    require(
+        domain and private(site).read_text() == route(domain, m, True),
+        "Modified Nginx route. Review it before deleting.",
+    )
+    site.unlink()
+    try:
+        run(["nginx", "-t"], "Nginx validation failed.")
+        run(["systemctl", "reload", "nginx"], "Nginx reload failed.")
+    except Exception:
+        atomic(site, route(domain, m, True), 0o644)
+        raise
+
+
+def delete_instance(base, m, req):
+    confirm_delete(req)
+    require(
+        base.parent == STUDIO and m["status"] in ("ready", "deleting"),
+        "Only provisioned Studio instances can be deleted here.",
+    )
+    mountpoints = (line.split()[4] for line in Path("/proc/self/mountinfo").read_text().splitlines())
+    require(
+        shutil.rmtree.avoids_symlink_attacks
+        and not any(path == str(base) or path.startswith(str(base) + "/") for path in mountpoints),
+        "Unexpected mount inside instance directory.",
+    )
+    if m["status"] == "ready":
+        require(type(req.get("finalBackup")) is bool, "Choose a backup policy.")
+        plan = deletion_plan(base, m)
+        if req["finalBackup"]:
+            backup(base, m)
+        site = Path("/etc/nginx/conf.d") / ("studio-" + base.name + ".conf")
+        require(
+            site.exists() == bool(domain_of(base)) and not site.is_symlink(),
+            "Unexpected Nginx route. Check the server.",
+        )
+        save_schedule(base, None)
+        m.update(status="deleting", deletion=plan)
+        atomic(base / "manifest.json", m)
+    else:
+        plan = m["deletion"]
+    remove_site(base, m)
+    # Resume an interrupted removal by immutable IDs. Never target a newly created namesake.
+    present = set(capture("ps", "-aq", "--no-trunc").splitlines())
+    for cid in plan["containers"].values():
+        if cid in present:
+            docker("stop", "--time", "60", cid, timeout=100)
+            docker("container", "rm", cid)
+    networks = set(capture("network", "ls", "-q", "--no-trunc").splitlines())
+    for nid in plan["networks"].values():
+        if nid in networks:
+            docker("network", "rm", nid)
+    volumes = set(capture("volume", "ls", "-q").splitlines())
+    for volume, created in plan["volumes"].items():
+        if volume in volumes:
+            require(
+                volume in (prefix(base) + "-data", prefix(base) + "-postgres")
+                and created
+                and capture("volume", "inspect", "--format", "{{.CreatedAt}}", volume) == created,
+                "Volume changed during deletion.",
+            )
+            docker("volume", "rm", volume)
+    shutil.rmtree(base)
+
+
 def dispatch(req):
     os.umask(0o077)
     os.environ["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -986,6 +1405,10 @@ def dispatch(req):
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
     STORE.mkdir(parents=True, exist_ok=True, mode=0o700)
     private(STORE).chmod(0o700)
+    if op == "deleteBackup":
+        confirm_delete(req)
+        remove_archive(req["id"])
+        return {"id": req["id"]}
     if op == "prepare":
         space(STORE, req["size"])
         return {"ready": True}
@@ -1008,14 +1431,29 @@ def dispatch(req):
     base = STUDIO / key if (STUDIO / key).exists() else ORBIT / key
     with lock(prefix(base) + "-control"):
         m = instance(base)
+        if op == "deleteInstance":
+            with lock("orbit-create-instance"), lock("studio-nginx"):
+                delete_instance(base, m, req)
+            return {"id": key}
         require(m["status"] == "ready", "Instance is not ready.")
+        if op == "schedule":
+            save_schedule(base, req["settings"], req.get("source"))
+            return {"id": key}
+        if op == "scheduled":
+            policy = read(SCHEDULES / key / "settings.json")
+            calendar(policy)
+            result = backup(base, m, scheduled=True)
+            rotate(key, policy["keep"], result["id"])
+            return result
         if op == "backup":
             return backup(base, m)
         require(
             capture("inspect", "--format", "{{.State.Running}}", m["applicationContainer"]) == "true",
             "Start Odoo before changing its settings.",
         )
-        if op == "configure":
+        if op == "repair":
+            repair_assets(base, m, req["backupId"])
+        elif op == "configure":
             s = req["settings"]
             require(s["workers"] or not domain_of(base), "Public domains require at least one worker.")
             configure(

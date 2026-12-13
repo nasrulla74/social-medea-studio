@@ -19,10 +19,28 @@ Open **Servers**, select a saved server using Monitor or Docker, then choose **O
 ## Backup and recovery
 
 - Choose **Back up with addons** during a maintenance window. The application stops during the database snapshot and ZIP creation. Studio attempts to resume it in a finally block. Check the container state after interruptions. Never run parallel changes through Docker, Orbit or another tool during this window.
-- The remote directory is /var/lib/social-medea/backups. ZIPs contain a PostgreSQL custom dump, filestore, extra addons and a manifest. Studio excludes Git internals and the original credential files. The archives may contain other secrets and customer data. They are private files without application-level encryption. Use encrypted disks and keep independent encrypted off-site copies. Manage retention and disk use on the host.
+- The remote directory is /var/lib/social-medea/backups. ZIPs contain a PostgreSQL custom dump, filestore, extra addons and a manifest. Studio excludes Git internals and the original credential files. The archives may contain other secrets and customer data. They are private files without application-level encryption. Use encrypted disks and keep independent encrypted off-site copies. Monitor disk use on the host. Manual and uploaded archives remain until you delete them.
 - Download uses a private temporary file, byte count and SHA-256 verification before final rename. Upload a trusted Studio ZIP, Orbit download ZIP or standard Odoo ZIP with manifest.json and dump.sql. Limit each ZIP to 20 GiB, 50 GiB expanded and 500,000 entries. Links, traversal, unsupported attachment stores and mismatched checksums fail validation. Plain SQL imports require a patched PostgreSQL client with restricted mode and a maximum line size of 16 MiB.
 - Select **Restore as new instance** on a remote backup. Studio keeps the source intact, uses new infrastructure credentials, preserves Odoo user logins and disables scheduled jobs. An uploaded archive stays available for additional restores. Existing configuration and domain settings are not copied. Review email, webhooks, payments, scheduled jobs and external services before using a restored system. Custom Python dependencies and Enterprise modules must be compatible with the official image. Only restore trusted sources. SQL and custom module code can execute during restore and startup.
-- Keep the desktop connected until completion. Operations time out after two hours. Lost connections may leave a job running, incomplete uploads or failed resources. Check the inventory, Docker state and logs before retrying. Failed provisioning preserves resources for operator review and attempts to stop its new containers. There is no automatic deletion.
+- Keep the desktop connected until completion. Operations time out after two hours. Lost connections may leave a job running, incomplete uploads or failed resources. Check the inventory, Docker state and logs before retrying. Failed provisioning preserves resources for operator review and attempts to stop its new containers. Failed installations require manual cleanup.
+
+## Scheduled snapshots
+
+Choose **Schedule backups** for a ready instance. Select daily or one weekday, a UTC time and a retention count from 1 to 90. Select **Off** to disable the timer. Each run briefly stops a running application and uses the same database, attachment and addon checks as a manual backup. Schedule a maintenance window and stagger large instances. A failed snapshot leaves previous backups in place. Successful snapshots rotate only scheduled ZIPs for the same instance.
+
+The VPS needs systemd and /usr/bin/python3. Studio installs a private worker under /var/lib/social-medea/schedules per instance. Re-save schedules after upgrading Studio to update those workers. Timers run with the desktop closed and skip missed times during downtime. Refresh the directory for the last attempt. Check next runs with `systemctl list-timers 'studio-odoo-*'` and review a failure with `journalctl -u studio-odoo-INSTANCE_UUID.service`. Disable schedules before retiring an Orbit installation.
+
+## Restored stylesheets
+
+Restore discovers nested extra addon repositories by their module manifests. For existing instances, take a backup and use **Repair web assets** with installed files first. Studio refreshes the addon search path, restarts Odoo and clears generated CSS and JavaScript bundles through Odoo. Hard-refresh the browser to regenerate them.
+
+If the installed om_account_asset module or its account_asset.scss file is missing, choose a trusted backup containing that addon from the same Odoo series. Studio checks the ZIP checksum and restores only the missing module or stylesheet. Verify the addon revision and dependencies yourself. A database-only ZIP cannot supply missing code. Check Odoo logs and the browser console if compilation still fails.
+
+## Removal
+
+Type the first eight characters of the selected ID and confirm the server and ID in the native dialog. **Delete backup** permanently removes one Studio archive and its metadata. **Delete instance** targets provisioned Studio instances only. Use Orbit to remove Orbit deployments. The default final backup must succeed before removal proceeds. Keep an independent copy before deleting production data.
+
+Deletion disables the Studio schedule, removes the matching Studio Nginx route, both containers, their private networks and named volumes, and the instance directory. Existing archives, images, DNS and certificates remain. Review DNS and Certbot separately. If interrupted during cleanup, check server state and retry the deleting row. Do not recreate or rename its resources during removal.
 
 ## Validation
 

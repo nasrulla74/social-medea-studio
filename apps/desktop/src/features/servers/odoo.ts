@@ -21,27 +21,39 @@ const settings = z.strictObject({
   timeout: z.int().min(30).max(3600),
   log: z.enum(['warn', 'info', 'error', 'debug']),
 })
-export const odooRequest = z.discriminatedUnion('op', [
-  z.strictObject({ serverId, op: z.literal('list') }),
-  z.strictObject({
-    serverId,
-    op: z.literal('create'),
-    name,
-    version,
-    login: z.email().max(254),
-    password: z
-      .string()
-      .min(14)
-      .max(256)
-      .regex(/^[^\r\n\0]+$/),
-  }),
-  z.strictObject({ serverId, op: z.literal('configure'), id, settings }),
-  z.strictObject({ serverId, op: z.literal('domain'), id, domain, email: z.email().max(254) }),
-  z.strictObject({ serverId, op: z.literal('backup'), id }),
-  z.strictObject({ serverId, op: z.literal('upload') }),
-  z.strictObject({ serverId, op: z.literal('download'), id }),
-  z.strictObject({ serverId, op: z.literal('restore'), id, name }),
-])
+const scheduleSettings = z.strictObject({
+  day: z.enum(['daily', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']),
+  time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+  keep: z.int().min(1).max(90),
+})
+const confirm = z.string().regex(/^[a-f0-9]{8}$/)
+export const odooRequest = z
+  .discriminatedUnion('op', [
+    z.strictObject({ serverId, op: z.literal('list') }),
+    z.strictObject({ serverId, op: z.literal('schedule'), id, settings: scheduleSettings.nullable() }),
+    z.strictObject({ serverId, op: z.literal('repair'), id, backupId: id.nullable() }),
+    z.strictObject({ serverId, op: z.literal('deleteInstance'), id, confirm, finalBackup: z.boolean() }),
+    z.strictObject({ serverId, op: z.literal('deleteBackup'), id, confirm }),
+    z.strictObject({
+      serverId,
+      op: z.literal('create'),
+      name,
+      version,
+      login: z.email().max(254),
+      password: z
+        .string()
+        .min(14)
+        .max(256)
+        .regex(/^[^\r\n\0]+$/),
+    }),
+    z.strictObject({ serverId, op: z.literal('configure'), id, settings }),
+    z.strictObject({ serverId, op: z.literal('domain'), id, domain, email: z.email().max(254) }),
+    z.strictObject({ serverId, op: z.literal('backup'), id }),
+    z.strictObject({ serverId, op: z.literal('upload') }),
+    z.strictObject({ serverId, op: z.literal('download'), id }),
+    z.strictObject({ serverId, op: z.literal('restore'), id, name }),
+  ])
+  .refine((v) => !('confirm' in v) || v.confirm === v.id.slice(0, 8), { path: ['confirm'] })
 export const archive = z.strictObject({
   id,
   name: z.string().max(100),
@@ -53,6 +65,8 @@ export const archive = z.strictObject({
     .max(20 * 1024 ** 3),
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
   addons: z.boolean(),
+  instanceId: id.optional(),
+  scheduled: z.boolean().optional(),
 })
 export const inventory = z.strictObject({
   dockerWarning: z.string().min(1).max(220).optional(),
@@ -66,6 +80,14 @@ export const inventory = z.strictObject({
       port: z.int().min(1).max(65535),
       domain: z.union([domain, z.literal('')]),
       settings: settings.nullable(),
+      schedule: scheduleSettings
+        .extend({
+          last: z
+            .strictObject({ state: z.enum(['running', 'success', 'failed']), at: z.string().max(40) })
+            .optional(),
+        })
+        .nullable()
+        .optional(),
     }),
   ),
   backups: z.array(archive),

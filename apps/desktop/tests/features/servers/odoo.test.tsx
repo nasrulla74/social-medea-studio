@@ -42,6 +42,13 @@ it.each([
     settings: { workers: 1, cron: 1, timeout: 30, log: 'info', db_password: 'hidden' },
   },
   { op: 'delete', id },
+  { op: 'deleteInstance', id, confirm: '12345678' },
+  { op: 'deleteBackup', id, confirm: '99999999' },
+  { op: 'repair', id, backupId: '../bad' },
+  { op: 'scheduled', id },
+  { op: 'schedule', id, settings: null, source: 'untrusted' },
+  { op: 'schedule', id, settings: { day: 'daily', time: '24:00', keep: 3 } },
+  { op: 'schedule', id, settings: { day: 'daily', time: '01:00', keep: 0 } },
   { op: 'upload', path: '/etc/passwd' },
 ])('rejects unsafe inputs', (request) => {
   expect(odooRequest.safeParse({ serverId: id, ...request }).success).toBe(false)
@@ -87,6 +94,16 @@ it('lists Orbit instances, backs up and restores to a separate instance', async 
       </QueryClientProvider>,
     )
     await screen.findByText('Existing')
+    expect(screen.getByLabelText('Delete in Orbit').hasAttribute('disabled')).toBe(true)
+    fireEvent.click(screen.getByLabelText('Schedule backups'))
+    fireEvent.submit(screen.getByLabelText('Time (UTC)').closest('form')!)
+    await screen.findByText(/Schedule backups completed/)
+    expect(odoo).toHaveBeenCalledWith('demo', {
+      serverId: id,
+      op: 'schedule',
+      id,
+      settings: { day: 'daily', time: '02:00', keep: 7 },
+    })
     fireEvent.click(screen.getByLabelText('Back up with addons'))
     await screen.findByText('Saved')
     expect(odoo).toHaveBeenCalledWith('demo', { serverId: id, op: 'backup', id })

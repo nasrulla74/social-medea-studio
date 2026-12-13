@@ -11,6 +11,11 @@ import worker from './odoo-worker.py?raw'
 const root = '/var/lib/social-medea/backups/'
 const max = 20 * 1024 ** 3
 const descriptions = {
+  deleteInstance:
+    'Permanently remove this Studio instance, its database, filestore, addons, configuration, timer and Studio route',
+  deleteBackup: 'Permanently delete this remote ZIP and its metadata',
+  repair: 'Rediscover addons, restart Odoo and invalidate generated web bundles',
+  schedule: 'Change the server backup timer',
   create: 'Install isolated Odoo and PostgreSQL containers',
   backup: 'Stop Odoo temporarily and back up its database, filestore and extra addons',
   configure: 'Apply configuration and restart Odoo',
@@ -46,6 +51,22 @@ export async function chooseOperation(request: OdooRequest, host: string) {
     message: descriptions[request.op] + '?',
     detail: [
       host,
+      request.op === 'deleteInstance' &&
+        (request.finalBackup
+          ? 'Create a final backup first.'
+          : 'WARNING — No final backup will be made.'),
+      request.op === 'repair' &&
+        request.backupId &&
+        'Install executable om_account_asset code from trusted backup ' + request.backupId,
+      request.op === 'schedule' &&
+        (request.settings
+          ? request.settings.day +
+            ' ' +
+            request.settings.time +
+            ' UTC · Temporarily stops Odoo. Keep only the latest ' +
+            request.settings.keep +
+            ' scheduled backups for this instance.'
+          : 'Disable scheduled backups.'),
       'id' in request && request.id,
       'name' in request && request.name,
       request.op === 'create' && request.version,
@@ -177,5 +198,7 @@ export async function runOdoo(
     await authorize()
     return z.strictObject({ id: z.uuid() }).parse(await execute(client, { op: 'upload', id, sha256 }))
   }
-  return z.strictObject({ id: z.uuid() }).parse(await execute(client, request))
+  const payload =
+    request.op === 'schedule' && request.settings ? { ...request, source: worker } : request
+  return z.strictObject({ id: z.uuid() }).parse(await execute(client, payload))
 }

@@ -238,6 +238,130 @@ class WorkerTest(unittest.TestCase):
         with self.assertRaises(w.Failure):
             w.publish_domain(self.base, self.manifest, {"domain": "invalid;host"})
 
+    def test_asset_repair_with_nested_module_and_missing_stylesheet(self):
+        key = str(uuid.uuid4())
+        folder = "repo/om_account_asset"
+        module = self.base / "extra-addons" / folder
+        module.mkdir(parents=True)
+        (module / "__manifest__.py").write_text("local")
+        css = "static/src/scss/account_asset.scss"
+        self.capture.return_value = "1"
+        with self.assertRaisesRegex(w.Failure, "account_asset.scss"):
+            w.asset_check("db", self.base / "extra-addons")
+        with zipfile.ZipFile(self.store / (key + ".part"), "w") as z:
+            z.writestr("manifest.json", '{"version":"19.0"}')
+            z.writestr("dump.sql", "fixture")
+            z.writestr("addons/" + folder + "/__manifest__.py", "backup")
+            z.writestr("addons/" + folder + "/" + css, "restored")
+        w.publish(key, "Saved")
+        self.mock(w, "wait_ready", Mock())
+        self.docker.return_value = "STUDIO_ASSETS_REBUILT"
+        w.repair_assets(self.base, self.manifest, key)
+        self.assertIn("/mnt/extra-addons/repo", w.config(self.base)["options"]["addons_path"])
+        self.assertEqual((module / css).read_text(), "restored")
+        self.assertEqual((module / "__manifest__.py").read_text(), "local")
+        self.assertIn(b"/web/assets/%", self.docker.call_args.kwargs["data"])
+        with self.assertRaises(w.Failure):
+            w.recover_asset(self.base, self.manifest, key)
+
+    def test_schedule_install_disable_and_failure(self):
+        self.mock(w, "UNITS", self.root)
+        self.mock(w, "SCHEDULES", self.root / "schedules")
+        self.mock(w, "SYSTEMD_RUNTIME", self.root)
+        self.mock(w.shutil, "which", Mock(return_value="systemctl"))
+        self.mock(w, "run", Mock())
+        settings = {"day": "Fri", "time": "22:05", "keep": 4}
+        key = self.base.name
+        w.save_schedule(self.base, settings, Path(w.__file__).read_text())
+        timer = next(self.root.glob("*.timer"))
+        self.assertIn("OnCalendar=Fri *-*-* 22:05:00 UTC", timer.read_text())
+        script = (w.SCHEDULES / key / "worker.py").read_text()
+        compile(script, "worker.py", "exec")
+        self.assertIn("scheduled_run(" + repr(key) + ")", script)
+        self.assertEqual(w.schedule_info(key), settings)
+        with patch.object(w, "dispatch", side_effect=w.Failure("failed")), self.assertRaises(w.Failure):
+            w.scheduled_run(key)
+        self.assertEqual(w.schedule_info(key)["last"]["state"], "failed")
+        w.save_schedule(self.base, None)
+        self.assertFalse(timer.exists())
+        self.assertIsNone(w.schedule_info(key))
+        with self.assertRaises(w.Failure):
+            w.calendar(dict(settings, time="24:00"))
+
+    def test_rotate_only_matching_scheduled_archives(self):
+        from contextlib import nullcontext
+
+        self.mock(w, "lock", lambda _: nullcontext())
+        keys = [str(uuid.uuid4()) for _ in range(5)]
+        for i, key in enumerate(keys):
+            w.atomic(
+                self.store / (key + ".json"),
+                {
+                    "size": 1,
+                    "created": str(i),
+                    "id": key,
+                    "instanceId": self.base.name if i else "other",
+                    "scheduled": i != 1,
+                },
+            )
+            (self.store / (key + ".zip")).write_bytes(b"x")
+        w.rotate(self.base.name, 2, keys[-1])
+        self.assertEqual({f.stem for f in self.store.glob("*.zip")}, set(keys) - {keys[2]})
+        w.remove_archive(keys[1])
+        self.assertFalse((self.store / (keys[1] + ".json")).exists())
+        with self.assertRaises(w.Failure):
+            w.confirm_delete({"id": keys[0], "confirm": "bad"})
+
+    def test_delete_validates_mounts_and_stops_on_backup_failure(self):
+        base = w.STUDIO / self.base.name
+        base.mkdir(parents=True)
+        key = base.name
+        p = w.prefix(base)
+        req = {"id": key, "confirm": key[:8], "finalBackup": True}
+        m = dict(
+            self.manifest, status="ready", applicationContainer=p + "-odoo", databaseContainer=p + "-db"
+        )
+        with self.assertRaises(w.Failure):
+            w.delete_instance(self.base, m, req)
+        a, b, c, d = [letter * 64 for letter in "abcd"]
+        self.capture.return_value = a + " /" + p + "-odoo []"
+        with self.assertRaisesRegex(w.Failure, "Unexpected instance volume"):
+            w.delete_instance(base, m, req)
+        self.docker.assert_not_called()
+        app = [
+            {"Destination": "/var/lib/odoo", "Name": p + "-data"},
+            {"Destination": "/mnt/extra-addons", "Source": str(base / "extra-addons")},
+            {"Destination": "/etc/odoo/odoo.conf", "Source": str(base / "odoo.conf")},
+        ]
+        db = [{"Destination": "/var/lib/postgresql/data", "Name": p + "-postgres"}]
+        checks = [
+            a + " /" + p + "-odoo " + json.dumps(app),
+            a,
+            "date",
+            b + " /" + p + "-db " + json.dumps(db),
+            b,
+            "date",
+            c + " " + p + "-access {}",
+            d + " " + p + "-network {}",
+        ]
+        self.capture.side_effect = checks * 2 + [
+            a + "\n" + b,
+            c + "\n" + d,
+            p + "-data\n" + p + "-postgres",
+            "date",
+            "date",
+        ]
+        self.mock(w, "save_schedule", Mock())
+        self.mock(w, "backup", Mock(side_effect=w.Failure("no space")))
+        with self.assertRaisesRegex(w.Failure, "no space"):
+            w.delete_instance(base, m, req)
+        self.docker.assert_not_called()
+        w.delete_instance(base, m, dict(req, finalBackup=False))
+        self.assertFalse(base.exists())
+        self.docker.assert_any_call("container", "rm", a)
+        self.docker.assert_any_call("volume", "rm", p + "-postgres")
+        self.docker.assert_any_call("network", "rm", c)
+
     def test_creation_with_mocked_docker(self):
         self.mock(w, "pull", Mock(side_effect=["odoo@digest", "postgres@digest"]))
         self.mock(w, "wait_ready", Mock())

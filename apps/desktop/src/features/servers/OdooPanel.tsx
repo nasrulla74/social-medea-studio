@@ -3,6 +3,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Archive,
   Boxes,
+  CalendarClock,
+  Trash2,
+  Wrench,
   CloudUpload,
   Download,
   Globe,
@@ -22,9 +25,13 @@ type Instance = OdooInventory['instances'][number]
 type Backup = OdooInventory['backups'][number]
 type Panel =
   | { kind: 'create' }
-  | { kind: 'restore'; backup: Backup }
-  | { kind: 'configure' | 'domain'; instance: Instance }
+  | { kind: 'restore' | 'deleteBackup'; backup: Backup }
+  | { kind: 'configure' | 'domain' | 'deleteInstance' | 'schedule' | 'repair'; instance: Instance }
 const labels = {
+  deleteInstance: 'Delete instance',
+  deleteBackup: 'Delete backup',
+  repair: 'Repair web assets',
+  schedule: 'Schedule backups',
   create: 'Install instance',
   restore: 'Restore as new instance',
   configure: 'Configuration',
@@ -90,11 +97,13 @@ export function OdooPanel({ workspaceId, server }: { workspaceId: string; server
           ' completed.' +
           (op === 'restore'
             ? ' Scheduled jobs are disabled. Review email, payments and integrations before enabling them.'
-            : ''),
+            : op === 'repair'
+              ? ' Reload Odoo with Ctrl+F5.'
+              : ''),
       )
       setPanel(null)
       setSearch('')
-      showBackups(['backup', 'upload', 'download'].includes(op))
+      showBackups(['backup', 'upload', 'download', 'deleteBackup'].includes(op))
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Odoo operation failed.')
     } finally {
@@ -226,6 +235,24 @@ export function OdooPanel({ workspaceId, server }: { workspaceId: string; server
                       <span className="text-[11px] text-muted-foreground">
                         {'source' in row ? row.source + ' · ' : ''}
                         {row.id.slice(0, 8)}
+                        {'sha256' in row && row.scheduled && ' · Scheduled'}
+                        {'source' in row && row.schedule && (
+                          <span className="block">
+                            {row.schedule.day} {row.schedule.time} UTC · Keep {row.schedule.keep}
+                            {row.schedule.last && (
+                              <span
+                                className={
+                                  row.schedule.last.state === 'failed'
+                                    ? 'block text-destructive'
+                                    : 'block'
+                                }
+                              >
+                                {row.schedule.last.state} ·{' '}
+                                {new Date(row.schedule.last.at).toLocaleString()}
+                              </span>
+                            )}
+                          </span>
+                        )}
                       </span>
                     </td>
                     <td className={cell}>{row.version}</td>
@@ -249,6 +276,12 @@ export function OdooPanel({ workspaceId, server }: { workspaceId: string; server
                               label="Restore as new instance"
                               disabled={busy || unavailable}
                               onClick={() => open({ kind: 'restore', backup: row })}
+                            />
+                            <IconButton
+                              icon={Trash2}
+                              label="Delete backup"
+                              disabled={busy}
+                              onClick={() => open({ kind: 'deleteBackup', backup: row })}
                             />
                           </div>
                         </td>
@@ -292,6 +325,37 @@ export function OdooPanel({ workspaceId, server }: { workspaceId: string; server
                               disabled={busy || row.state !== 'running' || !!row.domain}
                               onClick={() => open({ kind: 'domain', instance: row })}
                             />
+                            <IconButton
+                              icon={CalendarClock}
+                              label="Schedule backups"
+                              disabled={
+                                busy || (!row.schedule && !['running', 'exited'].includes(row.state))
+                              }
+                              onClick={() => open({ kind: 'schedule', instance: row })}
+                            />
+                            <IconButton
+                              icon={Wrench}
+                              label="Repair web assets"
+                              disabled={busy || row.state !== 'running'}
+                              onClick={() => open({ kind: 'repair', instance: row })}
+                            />
+                            <IconButton
+                              icon={Trash2}
+                              label={row.source === 'Orbit' ? 'Delete in Orbit' : 'Delete instance'}
+                              disabled={
+                                busy ||
+                                row.source === 'Orbit' ||
+                                ![
+                                  'running',
+                                  'exited',
+                                  'deleting',
+                                  'created',
+                                  'paused',
+                                  'restarting',
+                                ].includes(row.state)
+                              }
+                              onClick={() => open({ kind: 'deleteInstance', instance: row })}
+                            />
                           </div>
                         </td>
                       </>
@@ -316,40 +380,64 @@ export function OdooPanel({ workspaceId, server }: { workspaceId: string; server
               : 'Studio and Orbit instances · Loopback ports only · Backups temporarily stop Odoo and include its database, filestore and extra addons.'}
           </p>
         </div>
-        {panel && !unavailable && (
-          <OdooForm
-            key={
-              panel.kind +
-              ('instance' in panel ? panel.instance.id : 'backup' in panel ? panel.backup.id : '')
-            }
-            panel={panel}
-            busy={busy}
-            close={() => open(null)}
-            submit={(values) => run({ ...values, serverId })}
-          />
-        )}
+        {panel &&
+          data &&
+          (!unavailable || panel.kind === 'deleteBackup' || panel.kind === 'schedule') && (
+            <OdooForm
+              key={
+                panel.kind +
+                ('instance' in panel ? panel.instance.id : 'backup' in panel ? panel.backup.id : '')
+              }
+              archives={data.backups}
+              panel={panel}
+              busy={busy}
+              close={() => open(null)}
+              submit={(values) => run({ ...values, serverId })}
+            />
+          )}
       </div>
     </div>
   )
 }
 
 function OdooForm({
+  archives,
   panel,
   busy,
   close,
   submit,
 }: {
+  archives: Backup[]
   panel: Panel
   busy: boolean
   close: () => void
   submit: (v: Record<string, unknown>) => void
 }) {
   const op = panel.kind
+  const instance = 'instance' in panel ? panel.instance : null
+  const schedule = instance?.schedule
+  const [day, setDay] = useState<string>(schedule?.day ?? 'daily')
+  const target = 'backup' in panel ? panel.backup : instance
+  const deleting = op === 'deleteBackup' || op === 'deleteInstance'
   const settings = 'instance' in panel ? panel.instance.settings : null
   function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
-    if (op === 'configure' && 'instance' in panel)
+    if (deleting)
+      submit({
+        op,
+        id: target?.id,
+        confirm: f.get('confirm'),
+        ...(op === 'deleteInstance' ? { finalBackup: f.has('finalBackup') } : {}),
+      })
+    else if (op === 'repair') submit({ op, id: instance?.id, backupId: f.get('backupId') || null })
+    else if (op === 'schedule')
+      submit({
+        op,
+        id: instance?.id,
+        settings: day === 'off' ? null : { day, time: f.get('time'), keep: Number(f.get('keep')) },
+      })
+    else if (op === 'configure' && 'instance' in panel)
       submit({
         op,
         id: panel.instance.id,
@@ -439,6 +527,102 @@ function OdooForm({
             and addons can execute code.
           </p>
         )}
+        {deleting && target && (
+          <>
+            <p className="text-destructive">
+              {instance
+                ? 'Permanently remove both containers, database, files, addons, configuration, schedule and Studio route. Existing backups are kept.'
+                : 'Permanently remove ' + target.name + ' from remote backup storage.'}
+            </p>
+            {instance && instance.state !== 'deleting' && (
+              <label>
+                <input type="checkbox" name="finalBackup" defaultChecked /> Create a final backup first
+              </label>
+            )}
+            <label>
+              Type <strong>{target.id.slice(0, 8)}</strong> to confirm
+              <input
+                className={field}
+                required
+                autoComplete="off"
+                name="confirm"
+                pattern={target.id.slice(0, 8)}
+              />
+            </label>
+          </>
+        )}
+        {op === 'schedule' && (
+          <>
+            <label>
+              Frequency
+              <select className={field} value={day} onChange={(e) => setDay(e.target.value)}>
+                <option value="off">Off</option>
+                <option value="daily">Daily</option>
+                {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => (
+                  <option key={d} value={d}>
+                    Weekly · {d}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {day !== 'off' && (
+              <>
+                <label>
+                  Time (UTC)
+                  <input
+                    className={field}
+                    name="time"
+                    required
+                    type="time"
+                    defaultValue={schedule?.time ?? '02:00'}
+                  />
+                </label>
+                <label>
+                  Scheduled backups to keep
+                  <input
+                    className={field}
+                    type="number"
+                    name="keep"
+                    min={1}
+                    max={90}
+                    defaultValue={schedule?.keep ?? 7}
+                    required
+                  />
+                </label>
+                <p>
+                  Runs on this server via systemd while Studio is closed. Odoo stops briefly. After
+                  success, older scheduled ZIPs for this instance are removed. Manual backups and uploads
+                  are kept.
+                </p>
+              </>
+            )}
+          </>
+        )}
+        {op === 'repair' && (
+          <>
+            <p>
+              Scan extra addon folders, restart Odoo and regenerate web assets on next load. Back up
+              first.
+            </p>
+            <label>
+              Missing om_account_asset module or stylesheet
+              <select className={field} name="backupId">
+                <option value="">Use installed files only</option>
+                {archives
+                  .filter((a) => a.addons && a.version === instance?.version)
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} · {new Date(a.created).toLocaleString()} · {a.id.slice(0, 8)}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <p>
+              Only choose a trusted ZIP with compatible code if files are missing. Existing modules are
+              never overwritten.
+            </p>
+          </>
+        )}
         {op === 'configure' && settings && (
           <>
             <label>
@@ -504,8 +688,8 @@ function OdooForm({
             </p>
           </>
         )}
-        <Button type="submit" disabled={busy} size="sm">
-          <Save />
+        <Button type="submit" variant={deleting ? 'destructive' : 'default'} disabled={busy} size="sm">
+          {deleting ? <Trash2 /> : <Save />}
           {labels[op]}
         </Button>
       </fieldset>
