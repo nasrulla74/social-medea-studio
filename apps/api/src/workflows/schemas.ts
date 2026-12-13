@@ -44,6 +44,7 @@ export const config = z.strictObject({
   paymentJournal: id.nullable(),
   method: id.nullable(),
   aiId: z.uuid().nullable(),
+  manualExtraction: z.boolean().optional(),
   outputFormat: z.string().trim().min(1).max(6000).optional(),
   prompt: z.string().max(4000),
   attach: z.boolean(),
@@ -63,6 +64,7 @@ export const save = z.strictObject({
 export const identity = z.strictObject({ id: z.uuid(), revision: id })
 export const run = identity.extend({ connectionRevision: id })
 export const extract = run.extend({
+  automaticId: z.uuid().optional(),
   text: z.string().max(30000),
   bill: image.nullable(),
   slip: image.nullable(),

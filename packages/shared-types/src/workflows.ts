@@ -31,10 +31,24 @@ export type WorkflowConfig = {
   paymentJournal: number | null
   method: number | null
   aiId: string | null
+  manualExtraction?: boolean
   prompt: string
   outputFormat?: string
   attach: boolean
 }
+// Older workflows stored null before an AI connection was available.
+export function extractionId(
+  config: Pick<WorkflowConfig, 'aiId' | 'manualExtraction'>,
+  active: readonly { id: string; name: string; provider: string }[],
+) {
+  if (config.manualExtraction) return null
+  if (config.aiId) return config.aiId
+  const matches = active.filter(
+    (ai) => ai.provider === 'openai' && ai.name.trim().toLowerCase() === 'openai-key',
+  )
+  return matches.length === 1 ? matches[0]!.id : null
+}
+
 export type Workflow = {
   id: string
   revision: number

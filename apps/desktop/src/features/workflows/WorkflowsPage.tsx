@@ -1,4 +1,9 @@
-import { accountingFormat, accountingPrompt, buchaaFormat } from '@social-medea/shared-types'
+import {
+  extractionId,
+  accountingFormat,
+  accountingPrompt,
+  buchaaFormat,
+} from '@social-medea/shared-types'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Archive, Copy, History, Play, Plus, RefreshCw, Settings2, Undo2, X } from 'lucide-react'
@@ -324,6 +329,7 @@ function Editor({
     initial
       ? {
           ...initial.config,
+          aiId: extractionId(initial.config, inventory.providers),
           prompt: initial.config.prompt || accountingPrompt,
           name: initial.config.name + (copy ? ' copy' : ''),
         }
@@ -338,7 +344,7 @@ function Editor({
           partner: null,
           paymentJournal: null,
           method: null,
-          aiId: null,
+          aiId: extractionId({ aiId: null }, inventory.providers),
           prompt: accountingPrompt,
           attach: true,
         },
@@ -379,7 +385,7 @@ function Editor({
     partner: partner?.name,
   })
   function loadBuchaa() {
-    const find = <T extends Choice,>(rows: T[], name: string) => {
+    const find = <T extends Choice>(rows: T[], name: string) => {
       const matches = rows.filter((r) => r.name.toLowerCase() === name.toLowerCase())
       return matches.length === 1 ? matches[0] : undefined
     }
@@ -523,9 +529,22 @@ function Editor({
               AI extraction
               <select
                 className={field}
-                value={c.aiId ?? ''}
-                onChange={(e) => change({ aiId: e.target.value || null })}
+                value={c.aiId ?? (c.manualExtraction ? '' : 'auto')}
+                onChange={(e) =>
+                  change({
+                    aiId: e.target.value === 'auto' ? null : e.target.value || null,
+                    manualExtraction: !e.target.value,
+                  })
+                }
               >
+                {!extractionId({ aiId: null }, inventory.providers) && (
+                  <option value="auto">Automatic · waiting for openai-key</option>
+                )}
+                {c.aiId && !inventory.providers.some((ai) => ai.id === c.aiId) && (
+                  <option disabled value={c.aiId}>
+                    Saved connection unavailable
+                  </option>
+                )}
                 <option value="">Manual entry</option>
                 {inventory.providers.map((ai) => (
                   <option key={ai.id} value={ai.id}>

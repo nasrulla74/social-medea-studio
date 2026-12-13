@@ -1,4 +1,4 @@
-import { accountingFormat } from '@social-medea/shared-types'
+import { accountingFormat, extractionId } from '@social-medea/shared-types'
 import { readReview, counterparty } from './review'
 import { readSource } from './source'
 import { useEffect, useRef, useState } from 'react'
@@ -23,7 +23,8 @@ export function Runner({
 }) {
   const c = w.config
   const p = inventory.profiles.find((r) => r.id === c.connectionId)
-  const ai = inventory.providers.find((v) => v.id === c.aiId)
+  const aiId = extractionId(c, inventory.providers)
+  const ai = inventory.providers.find((v) => v.id === aiId)
   const { cat, error, loading } = useOptions(workspace, p, c.company)
   const bank = cat?.journals.find((j) => j.id === c.paymentJournal)
   const method = bank && [...bank.inbound, ...bank.outbound].find((m) => m.id === c.method)
@@ -125,6 +126,7 @@ export function Runner({
     const data = await request<{ formatted: string }>(workspace, {
       ...identity,
       op: 'extract',
+      ...(c.aiId ? {} : { automaticId: aiId }),
       text,
       ...images,
     })
@@ -189,8 +191,9 @@ export function Runner({
         <fieldset className={stack} disabled={!!job}>
           {ai && (
             <p className="text-muted-foreground">
-              Adding an image automatically sends both current images and source text to {ai.provider} ·{' '}
-              {ai.model}. Extraction replaces review edits. Attachment choices apply only to Odoo.
+              Adding an image automatically sends both current images and source text to {ai.name} (
+              {ai.provider}) · {ai.model}. Extraction replaces review edits. Attachment choices apply
+              only to Odoo.
             </p>
           )}
           <div className={pair}>
@@ -294,7 +297,14 @@ export function Runner({
               </Button>
             </>
           ) : (
-            <p>Manual entry · Select an AI connection in Configuration to extract receipts.</p>
+            <p>
+              {aiId
+                ? 'Saved AI connection unavailable.'
+                : c.manualExtraction
+                  ? 'Manual entry.'
+                  : 'Automatic extraction needs one active OpenAI connection named openai-key.'}{' '}
+              Select an AI connection in Configuration to extract receipts.
+            </p>
           )}
           <div className="flex items-center justify-between border-t pt-2">
             <strong>Extracted data</strong>

@@ -28,7 +28,7 @@ export async function extractReview(
   ]
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   let url: string, body: object
-  const model = ai.model
+  const model = ai.provider === 'openai' && /^gpt-/i.test(ai.model) ? ai.model.toLowerCase() : ai.model
   if (ai.provider === 'google') {
     ensure(/^[a-zA-Z0-9._-]+$/.test(model), 'Use a Gemini model ID.')
     url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent'

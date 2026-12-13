@@ -267,3 +267,15 @@ test('keeps each invoice line and rejects a changed journal before writing', asy
   data.lines[0].quantity = 2
   await assert.rejects(preflight(client, sale, cat, data), /Total/)
 })
+
+test('automatic extraction requires a unique named OpenAI connection and respects explicit choices', () => {
+  const { extractionId } = require('@social-medea/shared-types')
+  const key = { id: 'a', name: 'OpenAI-Key', provider: 'openai' }
+  const legacy = { aiId: null }
+  assert.equal(extractionId(legacy, [key]), 'a')
+  assert.equal(extractionId(legacy, [key, { ...key, id: 'b' }]), null)
+  assert.equal(extractionId(legacy, [{ ...key, provider: 'openrouter' }]), null)
+  assert.equal(extractionId(legacy, [{ ...key, name: 'other' }]), null)
+  assert.equal(extractionId({ ...legacy, manualExtraction: true }, [key]), null)
+  assert.equal(extractionId({ aiId: 'b' }, [key]), 'b')
+})

@@ -1,4 +1,4 @@
-import { accountingFormat, validateFormat } from '@social-medea/shared-types'
+import { extractionId, accountingFormat, validateFormat } from '@social-medea/shared-types'
 import { BadRequestException, Body, Controller, Header, Inject, Post } from '@nestjs/common'
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -187,9 +187,18 @@ export class WorkflowsController {
     })
     ensure(profile, 'Odoo connection changed. Refresh first.')
     if (a.op === 'extract') {
-      ensure(config?.aiId, 'Select an AI connection in workflow configuration.')
+      ensure(config && !config.manualExtraction, 'Select an AI connection in workflow configuration.')
+      let aiId = config.aiId
+      if (!aiId) {
+        const active = await db.aiConnection.findMany({
+          where: { workspaceId, active: true, provider: 'openai' },
+          select: { id: true, name: true, provider: true },
+        })
+        aiId = extractionId(config, active)
+        ensure(aiId && aiId === a.automaticId, 'Automatic AI connection changed. Refresh workflows.')
+      }
       const ai = await db.aiConnection.findFirst({
-        where: { workspaceId, id: config.aiId, active: true },
+        where: { workspaceId, id: aiId, active: true },
       })
       ensure(ai, 'AI connection unavailable.')
       const template =
@@ -242,6 +251,7 @@ export class WorkflowsController {
           throw new WorkflowError(e instanceof Error ? e.message : 'Invalid output format.')
         }
       }
+      ensure(!(config.manualExtraction && config.aiId), 'Choose manual entry or an AI connection.')
       if (config.aiId)
         ensure(
           await db.aiConnection.findFirst({ where: { workspaceId, id: config.aiId, active: true } }),

@@ -34,7 +34,7 @@ const workflow: Workflow = {
   companyName: 'Test',
   journalName: 'Bills',
 }
-function setup() {
+function setup(config = workflow.config) {
   setActiveWorkspaceId('demo')
   const submit = vi.fn(async ({ body }: { body: Record<string, unknown> }) => {
     const data = {
@@ -73,7 +73,7 @@ Payment amount: 10`,
     <QueryClientProvider client={new QueryClient()}>
       <Runner
         workspace="demo"
-        workflow={workflow}
+        workflow={{ ...workflow, config }}
         inventory={{
           workflows: [workflow],
           profiles: [
@@ -87,7 +87,10 @@ Payment amount: 10`,
               mappings: [],
             },
           ],
-          providers: [{ id: 'ai', provider: 'openai', name: 'Vision', model: 'model' }],
+          providers: [
+            { id: 'key', provider: 'openai', name: 'openai-key', model: 'GPT-5.6' },
+            { id: 'ai', provider: 'openai', name: 'Vision', model: 'model' },
+          ],
         }}
         setBusy={() => {}}
       />
@@ -143,3 +146,29 @@ it('pastes both sources and posts only the selected attachment after review', as
 it('rejects unsupported clipboard file types', () => {
   expect(() => readSource(new File(['x'], 'other.svg', { type: 'image/svg+xml' }))).toThrow('PNG')
 })
+
+it('extracts on paste with openai-key for an unassigned workflow', async () => {
+  const submit = setup({ ...workflow.config, aiId: null })
+  await screen.findByText(/openai-key/)
+  fireEvent.paste(window, {
+    clipboardData: { files: [new File(['receipt'], 'bill.png', { type: 'image/png' })] },
+  })
+  await screen.findByText(/Required fields present/)
+  expect(
+    submit.mock.calls.filter(([r]) => r.body.op === 'extract').map(([r]) => r.body.automaticId),
+  ).toEqual(['key'])
+  expect(submit.mock.calls.some(([r]) => r.body.op === 'post')).toBe(false)
+})
+
+it.each([{ aiId: null, manualExtraction: true }, { aiId: 'disabled' }])(
+  'keeps paste local for %o',
+  async (selection) => {
+    const submit = setup({ ...workflow.config, ...selection })
+    await screen.findByText(/Register payment .*Bank/)
+    fireEvent.paste(window, {
+      clipboardData: { files: [new File(['receipt'], 'bill.png', { type: 'image/png' })] },
+    })
+    await screen.findByLabelText(/Attach bill/)
+    expect(submit.mock.calls.some(([r]) => r.body.op === 'extract')).toBe(false)
+  },
+)
