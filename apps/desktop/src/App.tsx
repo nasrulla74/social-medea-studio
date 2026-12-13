@@ -1,3 +1,4 @@
+import { WorkflowsPage } from '@/features/workflows/WorkflowsPage'
 import { ClientsPage } from '@/features/clients'
 import { ServersPage } from '@/features/servers/ServersPage'
 import { AppSidebar } from '@/components/layout/AppSidebar'
@@ -32,6 +33,9 @@ function App() {
     switch (activePage) {
       case 'ai-agents':
         return <AiPage />
+
+      case 'workflows':
+        return <WorkflowsPage />
 
       case 'servers':
         return <ServersPage />

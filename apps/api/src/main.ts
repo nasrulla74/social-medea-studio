@@ -1,4 +1,5 @@
 import 'reflect-metadata'
+import type { NestExpressApplication } from '@nestjs/platform-express'
 import 'dotenv/config'
 
 import { NestFactory } from '@nestjs/core'
@@ -10,9 +11,19 @@ import { loadEnvironment } from './config/environment'
 async function bootstrap(): Promise<void> {
   const environment = loadEnvironment()
 
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bodyParser: false,
     logger: ['error', 'warn', 'log'],
   })
+
+  app.useBodyParser('json', {
+    limit: '15mb',
+    inflate: false,
+    type: request => request.url === '/api/v1/workflows' && request.method === 'POST' &&
+      request.headers['content-type']?.split(';')[0] === 'application/json',
+  })
+  app.useBodyParser('json')
+  app.useBodyParser('urlencoded', { extended: true })
 
   if (
     process.env.NODE_ENV === 'development' &&

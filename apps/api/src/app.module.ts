@@ -1,3 +1,4 @@
+import { WorkflowsController } from './workflows/workflows.controller'
 import { ServerVaultController } from './server-vault.controller'
 import { AuthModule } from './auth/auth.module'
 import { SubscriptionsModule } from './subscriptions/subscriptions.module'
@@ -25,6 +26,6 @@ import { AiModule } from './ai/ai.module'
     ServicesModule,
     SubscriptionsModule,
   ],
-  controllers: [HealthController, ServerVaultController],
+  controllers: [WorkflowsController, HealthController, ServerVaultController],
 })
 export class AppModule {}

@@ -469,6 +469,16 @@ function validateBusinessRequest(
     throw new Error('Invalid business request.')
   }
 
+  if (input.path === '/workflows') {
+    const op = (input.body as {op?: unknown} | null)?.op
+    const operations = ['list','profile','map','companies','partners','catalogue','save','archive','history','extract','post']
+    if (input.method !== 'POST' || typeof op !== 'string' || !operations.includes(op) ||
+        JSON.stringify(input.body).length > (['extract','post'].includes(op) ? 15000000 : 64000)) {
+      throw new Error('Invalid workflow request or document too large.')
+    }
+    return
+  }
+
   if (input.path === '/workspace-admin') {
     if ((input.method === 'GET' && input.body === undefined) ||
         (input.method === 'POST' && management.safeParse(input.body).success)) return
@@ -602,7 +612,7 @@ function authenticatedRequest(input: DesktopBusinessRequest, vault:boolean): Pro
           credentials: 'omit',
           redirect: 'error',
           cache: 'no-store',
-          signal: AbortSignal.timeout(15000),
+          signal: AbortSignal.timeout(input.path === '/workflows' ? 180000 : 15000),
           ...(input.method !== 'GET'
             ? { body: JSON.stringify(input.body ?? {}) }
             : {}),

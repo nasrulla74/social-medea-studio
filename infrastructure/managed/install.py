@@ -35,6 +35,9 @@ TABLES = [
     "ai_agents",
     "server_vaults",
     "workspace_invites",
+    "odoo_connections",
+    "accounting_workflows",
+    "workflow_runs",
 ]
 
 

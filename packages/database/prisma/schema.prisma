@@ -20,6 +20,9 @@ enum WorkspaceRole {
 }
 
 model Workspace {
+  odooConnections OdooConnection[]
+  workflows AccountingWorkflow[]
+  workflowRuns WorkflowRun[]
   invitations WorkspaceInvite[]
   id           String   @id @default(uuid())
   name         String
@@ -645,4 +648,48 @@ model WorkspaceInvite {
   workspace Workspace @relation(fields: [workspaceId],references:[id],onDelete:Cascade)
   @@unique([workspaceId,email])
   @@map("workspace_invites")
+}
+
+model OdooConnection {
+  id String @id @default(uuid())
+  workspaceId String
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name String
+  origin String
+  database String
+  login String
+  credential String
+  mappings Json
+  revision Int @default(1)
+  @@unique([workspaceId,origin,database,login])
+  @@map("odoo_connections")
+}
+
+model AccountingWorkflow {
+  id String @id @default(uuid())
+  workspaceId String
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  revision Int @default(1)
+  config Json
+  archived Boolean @default(false)
+  @@index([workspaceId])
+  @@map("accounting_workflows")
+}
+
+model WorkflowRun {
+  id String @id @default(uuid())
+  workspaceId String
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId String
+  workflowId String
+  fingerprint String
+  snapshot Json
+  reference String
+  stage String
+  moveId Int?
+  message String
+  createdAt DateTime @default(now())
+  @@unique([workspaceId,fingerprint])
+  @@index([workspaceId,workflowId,createdAt])
+  @@map("workflow_runs")
 }

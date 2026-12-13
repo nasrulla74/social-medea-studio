@@ -1,0 +1,319 @@
+import { BadRequestException, Body, Controller, Header, Inject, Post } from '@nestjs/common'
+import { createHash, randomUUID } from 'node:crypto'
+import { z } from 'zod'
+import { DatabaseService } from '../database/database.service'
+import { success } from '../common/api-response'
+import { WorkspaceAccess } from '../common/context/workspace-access.decorator'
+import { WorkspacePermission } from '../common/context/workspace-permissions'
+import { getWorkspaceContext } from '../common/context/workspace-context'
+import { seal, unseal } from '../ai/credentials'
+import { connect, destination, ensure, origin, transport, WorkflowError, OdooRejection } from './odoo'
+import { preflight, postDocument } from './posting'
+import { extractReview } from './extraction'
+import * as s from './schemas'
+
+const maps = z.array(s.mapping.omit({ connectionId: true, connectionRevision: true }))
+const actions = z.discriminatedUnion('op', [
+  z.strictObject({ op: z.literal('list') }),
+  s.profile.extend({ op: z.literal('profile') }),
+  z.strictObject({ op: z.literal('companies'), ...s.connection }),
+  s.mapping.extend({ op: z.literal('map') }),
+  s.scope.extend({ op: z.literal('catalogue') }),
+  s.scope.extend({ op: z.literal('partners'), query: z.string().max(120) }),
+  s.save.extend({ op: z.literal('save') }),
+  s.identity.extend({ op: z.literal('archive'), archived: z.boolean() }),
+  z.strictObject({ op: z.literal('history'), id: z.uuid() }),
+  s.extract.extend({ op: z.literal('extract') }),
+  s.posting.extend({ op: z.literal('post') }),
+])
+function workflow(row: { config: unknown; id: string; revision: number; archived: boolean }) {
+  const { companyName, journalName, accountName, partnerName, ...config } = s.snapshot.parse(row.config)
+  return {
+    id: row.id,
+    revision: row.revision,
+    archived: row.archived,
+    config,
+    companyName,
+    journalName,
+    accountName,
+    partnerName,
+  }
+}
+function reason(e: unknown) {
+  return e instanceof WorkflowError
+    ? e.message
+    : 'Invalid response or service unavailable. Check the connection and permissions.'
+}
+@Controller('workflows')
+@WorkspaceAccess()
+export class WorkflowsController {
+  constructor(@Inject(DatabaseService) private readonly db: DatabaseService) {}
+  @Post()
+  @WorkspacePermission('admin')
+  @Header('Cache-Control', 'no-store')
+  async execute(@Body() body: unknown) {
+    const parsed = actions.safeParse(body)
+    if (!parsed.success)
+      throw new BadRequestException(
+        'Check workflow fields or file format. Use PNG or JPEG up to 5 MiB per image.',
+      )
+    try {
+      return success(await this.handle(parsed.data))
+    } catch (e) {
+      throw new BadRequestException(reason(e))
+    }
+  }
+  private async handle(a: z.infer<typeof actions>) {
+    const { workspaceId, userId } = getWorkspaceContext(),
+      db = this.db
+    const profileKey = (id: string) => workspaceId + ':odoo:' + id
+    if (a.op === 'list') {
+      const [profiles, rows, providers] = await Promise.all([
+        db.odooConnection.findMany({
+          where: { workspaceId },
+          select: {
+            name: true,
+            id: true,
+            revision: true,
+            origin: true,
+            login: true,
+            database: true,
+            mappings: true,
+          },
+          orderBy: { name: 'asc' },
+        }),
+        db.accountingWorkflow.findMany({ where: { workspaceId } }),
+        db.aiConnection.findMany({
+          where: { workspaceId, active: true },
+          select: { id: true, name: true, provider: true, model: true },
+        }),
+      ])
+      return { profiles, workflows: rows.map(workflow), providers }
+    }
+    if (a.op === 'profile') {
+      const id = a.id ?? randomUUID()
+      const old = await db.odooConnection.findFirst({ where: { id, workspaceId } })
+      ensure(!a.id || (old && old.revision === a.revision), 'Connection changed. Refresh first.')
+      const base = origin(a.origin)
+      const moved = old && (old.origin !== base || old.database !== a.database)
+      if (moved || (old && old.login !== a.login)) {
+        ensure(a.secret, 'Re-enter the API key when changing the Odoo destination or login.')
+        if (moved) {
+          ensure(
+            !old || !maps.parse(old.mappings).length,
+            'Create a new connection to preserve existing company mappings.',
+          )
+          ensure(
+            !(await db.accountingWorkflow.findFirst({
+              where: { workspaceId, config: { path: ['connectionId'], equals: id } },
+            })),
+            'Create a new connection to preserve the destination of saved workflows.',
+          )
+        }
+      }
+      const secret = a.secret || (old && unseal(old.credential, profileKey(id)))
+      ensure(secret, 'Enter an Odoo API key or password.')
+      const session = await connect(a, secret, await transport(base))
+      ensure(session.companies.length, 'No accessible Odoo companies.')
+      // Rotate the identity on a move so stale workflow IDs cannot target another database.
+      const nextId = moved ? randomUUID() : id
+      const data = {
+        name: a.name,
+        login: a.login,
+        database: a.database,
+        origin: base,
+        credential: seal(secret, profileKey(nextId)),
+      }
+      if (old)
+        ensure(
+          (
+            await db.odooConnection.updateMany({
+              where: { workspaceId, id, revision: old.revision },
+              data: { ...data, id: nextId, revision: { increment: 1 } },
+            })
+          ).count,
+          'Connection changed. Refresh first.',
+        )
+      else {
+        ensure(
+          !(await db.odooConnection.findFirst({
+            where: { workspaceId, origin: base, database: a.database, login: a.login },
+          })),
+          'This Odoo login already exists.',
+        )
+        await db.odooConnection.create({ data: { ...data, id, workspaceId, mappings: [] } })
+      }
+      return { id: nextId }
+    }
+    if (a.op === 'history')
+      return db.workflowRun.findMany({
+        where: { workspaceId, workflowId: a.id },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+        select: {
+          id: true,
+          createdAt: true,
+          stage: true,
+          message: true,
+          reference: true,
+          moveId: true,
+          snapshot: true,
+        },
+      })
+    if (a.op === 'archive') {
+      ensure(
+        (
+          await db.accountingWorkflow.updateMany({
+            where: { workspaceId, id: a.id, revision: a.revision },
+            data: { archived: a.archived, revision: { increment: 1 } },
+          })
+        ).count,
+        'Workflow changed. Refresh first.',
+      )
+      return { ok: true }
+    }
+    const saved =
+      a.op === 'extract' || a.op === 'post'
+        ? await db.accountingWorkflow.findFirst({
+            where: { workspaceId, id: a.id, revision: a.revision, archived: false },
+          })
+        : null
+    const config = a.op === 'save' ? a.config : saved ? workflow(saved).config : null
+    const link = 'connectionId' in a ? a : config
+    ensure(link, 'Workflow has changed or is archived. Refresh first.')
+    const profile = await db.odooConnection.findFirst({
+      where: { workspaceId, id: link.connectionId, revision: a.connectionRevision },
+    })
+    ensure(profile, 'Odoo connection changed. Refresh first.')
+    if (a.op === 'extract') {
+      ensure(config?.aiId, 'Select an AI connection in workflow configuration.')
+      const ai = await db.aiConnection.findFirst({
+        where: { workspaceId, id: config.aiId, active: true },
+      })
+      ensure(ai, 'AI connection unavailable.')
+      return extractReview(ai, config.kind, config.prompt, a)
+    }
+    const session = await connect(
+      profile,
+      unseal(profile.credential, profileKey(profile.id)),
+      await transport(profile.origin),
+    )
+    if (a.op === 'companies') return session.companies
+    ensure('company' in link, 'Select a company.')
+    const client = session.company(link.company)
+    if (a.op === 'partners') return client.partners(a.query)
+    const cat = await client.catalogue()
+    if (a.op === 'catalogue') return cat
+    if (a.op === 'map') {
+      ensure(
+        (!a.income || cat.income.some((r) => r.id === a.income)) &&
+          (!a.expense || cat.expense.some((r) => r.id === a.expense)),
+        'Invalid company account mapping.',
+      )
+      const mappings = maps.parse(profile.mappings).filter((m) => m.company !== a.company)
+      mappings.push({ company: a.company, income: a.income, expense: a.expense })
+      ensure(
+        (
+          await db.odooConnection.updateMany({
+            where: { id: profile.id, workspaceId, revision: a.connectionRevision },
+            data: { mappings, revision: { increment: 1 } },
+          })
+        ).count,
+        'Connection changed. Refresh first.',
+      )
+      return { ok: true }
+    }
+    ensure(config, 'Missing workflow.')
+    const labels = destination(config, cat)
+    if (a.op === 'save') {
+      if (config.aiId)
+        ensure(
+          await db.aiConnection.findFirst({ where: { workspaceId, id: config.aiId, active: true } }),
+          'Choose an active AI connection.',
+        )
+      const partnerName = config.partner ? (await client.partners('', config.partner))[0]?.name : ''
+      ensure(!config.partner || partnerName, 'Partner unavailable in this company.')
+      const data = { config: { ...config, ...labels, partnerName } }
+      if (!a.id)
+        return { id: (await db.accountingWorkflow.create({ data: { workspaceId, ...data } })).id }
+      ensure(
+        a.revision &&
+          (
+            await db.accountingWorkflow.updateMany({
+              where: { workspaceId, id: a.id, revision: a.revision },
+              data: { ...data, revision: { increment: 1 } },
+            })
+          ).count,
+        'Workflow changed. Refresh first.',
+      )
+      return { id: a.id }
+    }
+    ensure(a.op === 'post' && saved, 'Missing workflow.')
+    const partnerName = await preflight(client, config, cat, a)
+    const fingerprint = createHash('sha256')
+      .update(
+        JSON.stringify([
+          profile.origin,
+          profile.database,
+          config.company,
+          config.kind,
+          a.partner,
+          a.reference.toLowerCase(),
+        ]),
+      )
+      .digest('hex')
+    const id = randomUUID()
+    let stage = 'Creating draft',
+      moveId: number | undefined
+    const record = {
+      id,
+      workspaceId,
+      userId,
+      workflowId: saved.id,
+      fingerprint,
+      reference: a.reference,
+      stage,
+      message: 'Check Odoo before retrying interrupted operations.',
+      snapshot: {
+        ...config,
+        ...labels,
+        partnerName,
+        total: a.total,
+        currency: a.currency,
+        revision: saved.revision,
+        payment: a.payment,
+        attachmentCount: a.files.length + Number(!!a.note),
+      },
+    }
+    ensure(
+      (await db.workflowRun.createMany({ data: [record], skipDuplicates: true })).count,
+      'This reference was already submitted. Check history and Odoo.',
+    )
+    try {
+      const result = await postDocument(client, config, cat, a, async (next, move) => {
+        stage = next
+        if (move) moveId = move
+        await db.workflowRun.update({ where: { id }, data: { stage, moveId } })
+      })
+      await db.workflowRun.update({ where: { id }, data: { ...result, stage: 'Posted' } })
+      return result
+    } catch (e) {
+      if (stage === 'Creating draft' && e instanceof OdooRejection) {
+        // Odoo reported a rolled-back create. Only this case permits the same reference to retry.
+        await db.workflowRun.update({
+          where: { id },
+          data: { stage: 'Rejected', message: reason(e), fingerprint: 'rejected:' + id },
+        })
+        throw e
+      }
+      const message =
+        stage +
+        ' · ' +
+        reason(e) +
+        (moveId ? ' Check Odoo document #' + moveId + '.' : ' Check Odoo for this reference.') +
+        ' Do not resubmit.'
+      await db.workflowRun.update({ where: { id }, data: { moveId, stage: 'Needs review', message } })
+      throw new WorkflowError(message)
+    }
+  }
+}

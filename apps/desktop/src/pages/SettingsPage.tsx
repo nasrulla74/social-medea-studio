@@ -1,3 +1,4 @@
+import { OdooSettings } from '@/features/workflows/OdooSettings'
 import { AccountPanel } from '@/features/auth/components/AccountPanel'
 import { ServerConnectionSettings } from '@/features/auth/components/ServerConnectionSettings'
 import { CLIENT_DATA_MODE } from '@/config/api'
@@ -120,6 +121,7 @@ export function SettingsPage({
           </div>
         </CardContent>
       </Card>
+      {CLIENT_DATA_MODE === 'api' && <OdooSettings />}
       {CLIENT_DATA_MODE === 'api' && <AccountPanel />}
       {CLIENT_DATA_MODE === 'api' && (
         <div className="mt-4 max-w-[760px]">

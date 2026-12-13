@@ -9,6 +9,7 @@ import {
   CreditCard,
   Settings,
   Server,
+  Workflow,
 } from 'lucide-react'
 
 import type { LucideIcon } from 'lucide-react'
@@ -62,6 +63,12 @@ export const navigationItems = [
     label: 'Analytics',
     icon: ChartNoAxesCombined,
     description: 'Monitor performance and reports',
+  },
+  {
+    id: 'workflows',
+    label: 'Workflows',
+    icon: Workflow,
+    description: 'Process invoices, bills and payments in Odoo',
   },
   {
     id: 'billing',
