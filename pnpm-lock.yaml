@@ -38,6 +38,9 @@ importers:
       '@social-medea/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      aws4:
+        specifier: 1.13.2
+        version: 1.13.2
       dotenv:
         specifier: 18.0.10
         version: 18.0.10

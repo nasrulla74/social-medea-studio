@@ -2,6 +2,7 @@ import {
   LayoutDashboard,
   Users,
   Palette,
+  Images,
   Bot,
   CalendarDays,
   Megaphone,
@@ -39,6 +40,12 @@ export const navigationItems = [
     label: 'Brand Studio',
     icon: Palette,
     description: 'Manage brand identities and assets',
+  },
+  {
+    id: 'media-library',
+    label: 'Media Library',
+    icon: Images,
+    description: 'Manage private brand assets',
   },
   {
     id: 'ai-agents',

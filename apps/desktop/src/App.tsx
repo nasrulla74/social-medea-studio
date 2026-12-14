@@ -1,3 +1,4 @@
+import {MediaLibrary} from '@/features/media/MediaLibrary'
 import { WorkflowsPage } from '@/features/workflows/WorkflowsPage'
 import { ClientsPage } from '@/features/clients'
 import { ServersPage } from '@/features/servers/ServersPage'
@@ -34,6 +35,9 @@ function App() {
     switch (activePage) {
       case 'brand-studio':
         return <BrandStudio />
+
+      case 'media-library':
+        return <MediaLibrary />
 
       case 'ai-agents':
         return <AiPage />

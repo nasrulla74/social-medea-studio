@@ -1,3 +1,4 @@
+import { MediaController } from './media/media.controller'
 import { WorkflowsController } from './workflows/workflows.controller'
 import { ServerVaultController } from './server-vault.controller'
 import { AuthModule } from './auth/auth.module'
@@ -26,6 +27,6 @@ import { AiModule } from './ai/ai.module'
     ServicesModule,
     SubscriptionsModule,
   ],
-  controllers: [WorkflowsController, HealthController, ServerVaultController],
+  controllers: [MediaController, WorkflowsController, HealthController, ServerVaultController],
 })
 export class AppModule {}

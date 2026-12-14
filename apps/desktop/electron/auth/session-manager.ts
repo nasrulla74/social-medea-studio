@@ -1,3 +1,4 @@
+import {transfer} from './media-transfer'
 import { operation, management, generated, done, sessionList } from '../../src/features/auth/account'
 import { hostname } from 'node:os'
 import type {
@@ -507,6 +508,7 @@ function validateBusinessRequest(
       `${nested}/${id}`,
     ],
     POST: [
+      '/media/(?:configure|test|list|prepare|finish|access|history|edit)',
       '/brand-studio/knowledge',
       '/brand-studio/knowledge/save',
       '/brand-studio/analyze',
@@ -556,6 +558,11 @@ function validateBusinessRequest(
 export function businessRequest(
   input: DesktopBusinessRequest
 ): Promise<DesktopBusinessResponse> {
+  if(input?.path==='/media/upload'||input?.path==='/media/download'){
+    const revision=sessionRevision
+    return transfer(input,r=>authenticatedRequest(r,false),()=>revision===sessionRevision && selectedWorkspaceId===input.workspaceId)
+  }
+  if(/^\/media\/(prepare|finish|access)(?:\?|$)/.test(input?.path)) throw Error('Use media transfer.')
   return authenticatedRequest(input,false)
 }
 
@@ -617,7 +624,7 @@ function authenticatedRequest(input: DesktopBusinessRequest, vault:boolean): Pro
           credentials: 'omit',
           redirect: 'error',
           cache: 'no-store',
-          signal: AbortSignal.timeout(['/workflows', '/brand-studio/analyze'].includes(input.path) ? 180000 : input.path.startsWith('/ai-connections/') ? 50000 : 15000),
+          signal: AbortSignal.timeout(['/workflows', '/brand-studio/analyze'].includes(input.path) ? 180000 : (input.path.startsWith('/ai-connections/')||input.path.startsWith('/media/')) ? 50000 : 15000),
           ...(input.method !== 'GET'
             ? { body: JSON.stringify(input.body ?? {}) }
             : {}),

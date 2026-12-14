@@ -38,6 +38,9 @@ TABLES = [
     "odoo_connections",
     "accounting_workflows",
     "workflow_runs",
+    "media_storage",
+    "media_assets",
+    "media_events",
 ]
 
 

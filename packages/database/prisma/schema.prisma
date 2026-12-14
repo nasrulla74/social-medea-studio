@@ -20,6 +20,7 @@ enum WorkspaceRole {
 }
 
 model Workspace {
+  mediaStorage MediaStorage?
   odooConnections OdooConnection[]
   workflows AccountingWorkflow[]
   workflowRuns WorkflowRun[]
@@ -221,6 +222,7 @@ enum BrandStatus {
 }
 
 model Brand {
+  mediaAssets MediaAsset[]
   id                String      @id @default(uuid())
   workspaceId       String
   clientId          String
@@ -692,4 +694,49 @@ model WorkflowRun {
   @@unique([workspaceId,fingerprint])
   @@index([workspaceId,workflowId,createdAt])
   @@map("workflow_runs")
+}
+
+model MediaStorage {
+  workspaceId String @id
+  workspace Workspace @relation(fields:[workspaceId],references:[id],onDelete:Cascade)
+  account String
+  bucket String
+  credential String
+  updatedAt DateTime @updatedAt
+  @@map("media_storage")
+}
+
+model MediaAsset {
+  id String @id @default(uuid())
+  workspaceId String
+  clientId String
+  brandId String
+  brand Brand @relation(fields:[workspaceId,clientId,brandId],references:[workspaceId,clientId,id],onDelete:Restrict)
+  name String
+  folder String
+  tags String[]
+  mime String
+  size Int
+  sha256 String
+  md5 String
+  thumbnail String?
+  favorite Boolean @default(false)
+  ready Boolean @default(false)
+  archived Boolean @default(false)
+  createdAt DateTime @default(now())
+  events MediaEvent[]
+  @@unique([workspaceId,brandId,sha256])
+  @@index([workspaceId,ready,createdAt])
+  @@map("media_assets")
+}
+
+model MediaEvent {
+  id String @id @default(uuid())
+  assetId String
+  asset MediaAsset @relation(fields:[assetId],references:[id],onDelete:Cascade)
+  userId String
+  action String
+  createdAt DateTime @default(now())
+  @@index([assetId,createdAt])
+  @@map("media_events")
 }
