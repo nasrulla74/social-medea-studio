@@ -23,35 +23,90 @@ function matchesMapping(label: string | undefined, item: { id: number; name: str
   return !!item && (label === '#' + item.id || norm(label) === norm(item.name))
 }
 
-export async function resolveProducts(client: Client, w: WorkflowConfig, p: Posting) {
+const normalized = (name: string) => name.trim().toLowerCase()
+
+// Odoo's =ilike is case insensitive but still interprets SQL pattern characters.
+async function lookup(
+  client: Client,
+  company: number,
+  model: 'product.product' | 'res.partner',
+  names: string[],
+) {
   const result = new Map<string, number>()
-  const names = [...new Set(p.lines?.map((l) => l.product).filter(Boolean))]
   if (!names.length) return result
-  const rows = z.array(z.object({ id, name: z.string() })).parse(
-    await client.call(
-      'product.product',
-      'search_read',
-      [
+  const rows = z
+    .array(z.object({ id, name: z.string(), active: z.boolean() }))
+    .parse(
+      await client.call(
+        model,
+        'search_read',
         [
-          ['company_id', 'in', [false, w.company]],
-          ['name', 'in', names],
+          [
+            ['company_id', 'in', [false, company]],
+            ...Array(names.length - 1).fill('|'),
+            ...names.map((name) => ['name', '=ilike', name.replace(/[\\%_]/g, '\\$&')]),
+          ],
         ],
-      ],
-      { fields: ['name'], limit: 501 },
-    ),
-  )
-  ensure(rows.length <= 500, 'Too many product variants. Check the product names.')
-  for (const name of names) {
-    const found = rows.filter((row) => row.name === name)
-    ensure(
-      found.length === 1,
-      'Choose a unique existing Odoo product named “' +
-        name +
-        '” or clear Product and enter a description.',
+        { fields: ['name', 'active'], limit: 501 },
+        { active_test: false },
+      ),
     )
-    result.set(name, found[0].id)
+  ensure(rows.length <= 500, 'Too many matches. Check partner and product variants in Odoo.')
+  const label = model === 'res.partner' ? 'partner' : 'product'
+  for (const name of names) {
+    const found = rows.filter((row) => normalized(row.name) === normalized(name))
+    ensure(found.length < 2, `Multiple Odoo ${label} records match “${name}”. Use a unique name.`)
+    if (found.length) {
+      ensure(found[0].active, `Odoo ${label} “${name}” is archived. Restore it or change the name.`)
+      result.set(name, found[0].id)
+    }
   }
   return result
+}
+
+export async function resolveProducts(client: Client, w: WorkflowConfig, p: Posting) {
+  const names = [...new Set(p.lines?.map((l) => l.product).filter(Boolean))]
+  return lookup(client, w.company, 'product.product', names)
+}
+
+type Partner = { id?: number; name: string }
+
+// Only called once the workflow run has reserved the document reference.
+export async function createMissing(
+  client: Client,
+  w: WorkflowConfig,
+  p: Posting,
+  partner: Partner,
+  products: Map<string, number>,
+) {
+  const created = new Map<string, number>()
+  for (const { product } of p.lines ?? []) {
+    if (!product || products.has(product)) continue
+    const key = normalized(product)
+    const productId =
+      created.get(key) ??
+      id.parse(
+        await client.call('product.product', 'create', [
+          {
+            name: product,
+            company_id: w.company,
+            type: 'service',
+          },
+        ]),
+      )
+    created.set(key, productId)
+    products.set(product, productId)
+  }
+  if (partner.id) return partner.id
+  return id.parse(
+    await client.call('res.partner', 'create', [
+      {
+        name: partner.name,
+        company_id: w.company,
+        [w.kind.startsWith('out_') ? 'customer_rank' : 'supplier_rank']: 1,
+      },
+    ]),
+  )
 }
 
 export async function preflight(client: Client, w: WorkflowConfig, cat: Catalogue, p: Posting) {
@@ -93,8 +148,16 @@ export async function preflight(client: Client, w: WorkflowConfig, cat: Catalogu
       )
     }
   }
-  const [partner] = await client.partners('', p.partner)
-  ensure(partner?.id === p.partner, 'Select a partner available in this company.')
+  let partner: Partner
+  if (typeof p.partner === 'number') {
+    const [existing] = await client.partners('', p.partner)
+    ensure(existing?.id === p.partner, 'Partner unavailable in this company.')
+    partner = existing
+  } else {
+    const found = await lookup(client, w.company, 'res.partner', [p.partner])
+    partner = { name: p.partner, id: found.get(p.partner) }
+    if (!partner.id) return partner
+  }
   const matches = await client.call(
     'account.move',
     'search',
@@ -102,7 +165,7 @@ export async function preflight(client: Client, w: WorkflowConfig, cat: Catalogu
       [
         ['company_id', '=', w.company],
         ['move_type', '=', w.kind],
-        ['partner_id', '=', p.partner],
+        ['partner_id', '=', partner.id],
         ['ref', '=', p.reference],
         ['state', '!=', 'cancel'],
       ],
@@ -113,13 +176,13 @@ export async function preflight(client: Client, w: WorkflowConfig, cat: Catalogu
     z.array(id).parse(matches).length === 0,
     'An Odoo document already exists for this partner and reference. Check Odoo before proceeding.',
   )
-  return partner.name
+  return partner
 }
 export async function postDocument(
   client: Client,
   w: WorkflowConfig,
   cat: Catalogue,
-  p: Posting,
+  p: Posting & { partner: number },
   checkpoint: (stage: string, moveId?: number) => Promise<void>,
   products = new Map<string, number>(),
 ) {

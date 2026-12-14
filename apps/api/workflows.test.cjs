@@ -229,9 +229,10 @@ test('keeps each invoice line and rejects a changed journal before writing', asy
   }
   const client = {
     partners: async () => [{ id: 1, name: 'Sam' }],
-    call: async (model) => (model === 'product.product' ? [{ name: lines[0].Product, id: 23 }] : []),
+    call: async (model) =>
+      model === 'product.product' ? [{ name: lines[0].Product, id: 23, active: true }] : [],
   }
-  assert.equal(await preflight(client, sale, cat, data), 'Sam')
+  assert.deepEqual(await preflight(client, sale, cat, data), { id: 1, name: 'Sam' })
   const products = await resolveProducts(client, sale, data)
   assert.equal(products.get(lines[0].Product), 23)
   let created
@@ -278,4 +279,80 @@ test('automatic extraction requires a unique named OpenAI connection and respect
   assert.equal(extractionId(legacy, [{ ...key, name: 'other' }]), null)
   assert.equal(extractionId({ ...legacy, manualExtraction: true }, [key]), null)
   assert.equal(extractionId({ aiId: 'b' }, [key]), 'b')
+})
+
+const { createMissing } = require('./dist/workflows/posting')
+for (const config of [bill, sale]) {
+  test('creates missing company records once for ' + config.kind, async () => {
+    const created = []
+    const client = {
+      call: async (model, op, args, options, ctx) => {
+        if (op === 'search_read') {
+          assert.deepEqual(args[0][0], ['company_id', 'in', [false, 1]])
+          assert.equal(ctx.active_test, false)
+          return []
+        }
+        assert.equal(op, 'create')
+        created.push([model, args[0]])
+        return created.length
+      },
+    }
+    const data = {
+      ...input,
+      partner: 'New name',
+      lines: ['Rent', 'RENT', ''].map((product) => ({
+        product,
+        description: 'line',
+        unitPrice: 5,
+        quantity: 1,
+      })),
+      total: 15,
+    }
+    const partner = await preflight(client, config, cat, data)
+    const products = await resolveProducts(client, config, data)
+    assert.equal(created.length, 0)
+    assert.equal(await createMissing(client, config, data, partner, products), 2)
+    assert.deepEqual(created, [
+      ['product.product', { name: 'Rent', type: 'service', company_id: 1 }],
+      [
+        'res.partner',
+        { name: 'New name', company_id: 1, [config === sale ? 'customer_rank' : 'supplier_rank']: 1 },
+      ],
+    ])
+    assert.deepEqual(
+      [...products],
+      [
+        ['Rent', 1],
+        ['RENT', 1],
+      ],
+    )
+  })
+}
+test('reuses an existing partner and product and checks for duplicates by ID', async () => {
+  const data = { ...input, partner: 'Sam', lines: [{ product: 'rent', quantity: 1, unitPrice: 20 }] }
+  const client = {
+    call: async (model, op, args) => {
+      if (model === 'account.move') {
+        assert.deepEqual(args[0][2], ['partner_id', '=', 9])
+        return []
+      }
+      assert.equal(op, 'search_read')
+      return model === 'res.partner'
+        ? [{ id: 9, name: 'SAM', active: true }]
+        : [{ id: 88, name: 'Rent', active: true }]
+    },
+  }
+  const partner = await preflight(client, bill, cat, data)
+  const products = await resolveProducts(client, bill, data)
+  assert.equal(await createMissing(client, bill, data, partner, products), 9)
+  assert.equal(products.get('rent'), 88)
+})
+test('ambiguous or archived records block creation', async () => {
+  for (const active of [true, false]) {
+    const row = { id: 1, name: 'Sam', active }
+    const client = { call: async () => (active ? [row, { ...row, id: 2 }] : [row]) }
+    const expected = active ? /Multiple/ : /archived/
+    await assert.rejects(preflight(client, bill, cat, { ...input, partner: 'Sam' }), expected)
+    await assert.rejects(resolveProducts(client, bill, { lines: [{ product: 'Sam' }] }), expected)
+  }
 })

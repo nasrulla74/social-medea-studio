@@ -42,7 +42,7 @@ function setup(config = workflow.config) {
         currency: { id: 1, name: 'MVR' },
         journals: [{ id: 1, name: 'Bank', inbound: [], outbound: [{ id: 9, name: 'Manual' }] }],
       },
-      partners: [{ id: 8, name: 'Bob' }],
+
       extract: {
         formatted: `Vendor: Bob
 Reference: RENT
@@ -120,6 +120,8 @@ it('pastes both sources and posts only the selected attachment after review', as
     slip: { name: 'slip.png' },
   })
   expect(submit.mock.calls.some(([r]) => r.body.op === 'post')).toBe(false)
+  expect(submit.mock.calls.some(([r]) => r.body.op === 'partners')).toBe(false)
+  expect(screen.queryByLabelText('Partner search')).toBeNull()
   const button = screen.getByRole('button', { name: /Post \+ payment/ })
   const review = screen.getByLabelText('Extracted data') as HTMLTextAreaElement
   fireEvent.change(review, {
@@ -127,7 +129,12 @@ it('pastes both sources and posts only the selected attachment after review', as
   })
   expect(button).toBeDisabled()
   fireEvent.change(review, {
-    target: { value: review.value.replace('Unit price: 3', 'Unit price: 10').replace('RENT', 'EDITED') },
+    target: {
+      value: review.value
+        .replace('Unit price: 3', 'Unit price: 10')
+        .replace('RENT', 'EDITED')
+        .replace('Vendor: Bob', 'Vendor: New vendor'),
+    },
   })
   expect(button).toBeEnabled()
   fireEvent.click(button)
@@ -135,7 +142,7 @@ it('pastes both sources and posts only the selected attachment after review', as
   expect(submit.mock.calls.filter(([r]) => r.body.op === 'post').map(([r]) => r.body)).toMatchObject([
     {
       files: [{ name: 'slip.png' }],
-      partner: 8,
+      partner: 'New vendor',
       total: 10,
       reference: 'EDITED',
       lines: [{ product: 'Rent', quantity: 1, unitPrice: 10 }],

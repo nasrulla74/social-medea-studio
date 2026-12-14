@@ -9,7 +9,7 @@ import { WorkspacePermission } from '../common/context/workspace-permissions'
 import { getWorkspaceContext } from '../common/context/workspace-context'
 import { seal, unseal } from '../ai/credentials'
 import { connect, destination, ensure, origin, transport, WorkflowError, OdooRejection } from './odoo'
-import { preflight, postDocument, resolveProducts } from './posting'
+import { createMissing, preflight, postDocument, resolveProducts } from './posting'
 import { extractReview } from './extraction'
 import * as s from './schemas'
 
@@ -48,6 +48,8 @@ function reason(e: unknown) {
 @Controller('workflows')
 @WorkspaceAccess()
 export class WorkflowsController {
+  // Serialize lookup and creation for concurrent requests to this API instance.
+  private readonly postingCompanies = new Set<string>()
   constructor(@Inject(DatabaseService) private readonly db: DatabaseService) {}
   @Post()
   @WorkspacePermission('admin')
@@ -276,80 +278,104 @@ export class WorkflowsController {
     }
     ensure(a.op === 'post' && saved, 'Missing workflow.')
     ensure(!config.outputFormat || a.lines, 'Update the desktop to post formatted product lines.')
-    const partnerName = await preflight(client, config, cat, a)
-    const products = await resolveProducts(client, config, a)
-    const fingerprint = createHash('sha256')
-      .update(
-        JSON.stringify([
-          profile.origin,
-          profile.database,
-          config.company,
-          config.kind,
-          a.partner,
-          a.reference.toLowerCase(),
-        ]),
-      )
-      .digest('hex')
-    const id = randomUUID()
-    let stage = 'Creating draft',
-      moveId: number | undefined
-    const record = {
-      id,
-      workspaceId,
-      userId,
-      workflowId: saved.id,
-      fingerprint,
-      reference: a.reference,
-      stage,
-      message: 'Check Odoo before retrying interrupted operations.',
-      snapshot: {
-        ...config,
-        ...labels,
-        partnerName,
-        total: a.total,
-        ...(a.lines ? { lines: a.lines } : {}),
-        currency: a.currency,
-        revision: saved.revision,
-        payment: a.payment,
-        attachmentCount: a.files.length + Number(!!a.note),
-      },
-    }
+    const scope = JSON.stringify([profile.origin, profile.database, config.company])
     ensure(
-      (await db.workflowRun.createMany({ data: [record], skipDuplicates: true })).count,
-      'This reference was already submitted. Check history and Odoo.',
+      !this.postingCompanies.has(scope),
+      'Another posting is in progress for this company. Try again shortly.',
     )
+    this.postingCompanies.add(scope)
     try {
-      const result = await postDocument(
-        client,
-        config,
-        cat,
-        a,
-        async (next, move) => {
-          stage = next
-          if (move) moveId = move
-          await db.workflowRun.update({ where: { id }, data: { stage, moveId } })
+      const partner = await preflight(client, config, cat, a)
+      const products = await resolveProducts(client, config, a)
+      const fingerprintFor = (partnerKey: string | number) =>
+        createHash('sha256')
+          .update(
+            JSON.stringify([
+              profile.origin,
+              profile.database,
+              config.company,
+              config.kind,
+              partnerKey,
+              a.reference.toLowerCase(),
+            ]),
+          )
+          .digest('hex')
+      const id = randomUUID()
+      let stage = 'Preparing partner and products',
+        moveId: number | undefined
+      const record = {
+        id,
+        workspaceId,
+        userId,
+        workflowId: saved.id,
+        fingerprint: fingerprintFor(partner.id ?? partner.name.toLowerCase()),
+        reference: a.reference,
+        stage,
+        message: 'Check Odoo before retrying interrupted operations.',
+        snapshot: {
+          ...config,
+          ...labels,
+          partnerName: partner.name,
+          total: a.total,
+          ...(a.lines ? { lines: a.lines } : {}),
+          currency: a.currency,
+          revision: saved.revision,
+          payment: a.payment,
+          attachmentCount: a.files.length + Number(!!a.note),
         },
-        products,
+      }
+      ensure(
+        (await db.workflowRun.createMany({ data: [record], skipDuplicates: true })).count,
+        'This reference was already submitted. Check history and Odoo.',
       )
-      await db.workflowRun.update({ where: { id }, data: { ...result, stage: 'Posted' } })
-      return result
-    } catch (e) {
-      if (stage === 'Creating draft' && e instanceof OdooRejection) {
-        // Odoo reported a rolled-back create. Only this case permits the same reference to retry.
+      try {
+        const partnerId = await createMissing(client, config, a, partner, products)
         await db.workflowRun.update({
           where: { id },
-          data: { stage: 'Rejected', message: reason(e), fingerprint: 'rejected:' + id },
+          data: {
+            stage: 'Creating draft',
+            fingerprint: fingerprintFor(partnerId),
+            snapshot: { ...record.snapshot, partner: partnerId },
+          },
         })
-        throw e
+        stage = 'Creating draft'
+        const result = await postDocument(
+          client,
+          config,
+          cat,
+          { ...a, partner: partnerId },
+          async (next, move) => {
+            stage = next
+            if (move) moveId = move
+            await db.workflowRun.update({ where: { id }, data: { stage, moveId } })
+          },
+          products,
+        )
+        await db.workflowRun.update({ where: { id }, data: { ...result, stage: 'Posted' } })
+        return result
+      } catch (e) {
+        if (
+          (stage === 'Creating draft' || stage === 'Preparing partner and products') &&
+          e instanceof OdooRejection
+        ) {
+          // Odoo rejected this create. Previously created records can be reused on retry.
+          await db.workflowRun.update({
+            where: { id },
+            data: { stage: 'Rejected', message: reason(e), fingerprint: 'rejected:' + id },
+          })
+          throw e
+        }
+        const message =
+          stage +
+          ' · ' +
+          reason(e) +
+          (moveId ? ' Check Odoo document #' + moveId + '.' : ' Check Odoo for this reference.') +
+          ' Do not resubmit.'
+        await db.workflowRun.update({ where: { id }, data: { moveId, stage: 'Needs review', message } })
+        throw new WorkflowError(message)
       }
-      const message =
-        stage +
-        ' · ' +
-        reason(e) +
-        (moveId ? ' Check Odoo document #' + moveId + '.' : ' Check Odoo for this reference.') +
-        ' Do not resubmit.'
-      await db.workflowRun.update({ where: { id }, data: { moveId, stage: 'Needs review', message } })
-      throw new WorkflowError(message)
+    } finally {
+      this.postingCompanies.delete(scope)
     }
   }
 }

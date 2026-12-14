@@ -71,7 +71,7 @@ export const extract = run.extend({
 })
 const amount = z.number().positive().max(1e11)
 export const posting = run.extend({
-  partner: id,
+  partner: z.union([id, z.string().trim().min(1).max(250)]),
   reference: name,
   date: z.iso.date(),
   due: z.iso.date().nullable(),

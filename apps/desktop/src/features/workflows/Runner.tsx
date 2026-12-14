@@ -5,9 +5,8 @@ import { useEffect, useRef, useState } from 'react'
 import { ImagePlus, Sparkles, Send, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/common/IconButton'
-import type { Choice, Workflow, SourceFile } from '@social-medea/shared-types'
-import { Partner } from './Fields'
-import { failure, field, kinds, link, pair, request, stack, useOptions, type Inventory } from './api'
+import type { Workflow, SourceFile } from '@social-medea/shared-types'
+import { failure, field, kinds, pair, request, stack, useOptions, type Inventory } from './api'
 
 type Slot = 'bill' | 'slip'
 export function Runner({
@@ -28,9 +27,6 @@ export function Runner({
   const { cat, error, loading } = useOptions(workspace, p, c.company)
   const bank = cat?.journals.find((j) => j.id === c.paymentJournal)
   const method = bank && [...bank.inbound, ...bank.outbound].find((m) => m.id === c.method)
-  const [partner, setPartner] = useState<Choice | null>(
-    c.partner ? { id: c.partner, name: w.partnerName } : null,
-  )
   const template =
     c.outputFormat ??
     accountingFormat(c.kind, {
@@ -44,7 +40,7 @@ export function Runner({
   const [review, setReview] = useState<string>()
   const [extracted, setExtracted] = useState(false)
   const output = review ?? template
-  const hint = counterparty(output)
+  const partner = counterparty(output)
   const [source, setSource] = useState<Record<Slot, SourceFile | null>>({ bill: null, slip: null })
   const [slot, setSlot] = useState<Slot>('bill')
   const [text, setText] = useState(''),
@@ -114,14 +110,12 @@ export function Runner({
     setSlot('bill')
     setDone('')
     setWarning('')
-    setPartner(c.partner ? { id: c.partner, name: w.partnerName } : null)
   }
   const parsed = readReview(output, pay, cat?.currency.name ?? '', cat?.rounding ?? 0.01)
   async function extract(images: typeof source) {
     if (!p) return
     setJob('Extracting…')
     setReview(undefined)
-    setPartner(null)
     setExtracted(false)
     const data = await request<{ formatted: string }>(workspace, {
       ...identity,
@@ -133,17 +127,6 @@ export function Runner({
     if (!data.formatted) throw Error('Update the API to use formatted extraction.')
     setReview(data.formatted)
     setExtracted(true)
-    const name = counterparty(data.formatted)
-    if (name && name.length <= 120) {
-      const rows = await request<Choice[]>(workspace, {
-        op: 'partners',
-        ...link(p),
-        company: c.company,
-        query: name,
-      })
-      const matches = rows.filter((r) => r.name.toLowerCase() === name.toLowerCase())
-      if (matches.length === 1 && rows.length < 40) setPartner(matches[0])
-    }
   }
   function submit() {
     if (!partner || !cat || !parsed.data) return
@@ -152,7 +135,10 @@ export function Runner({
       const result = await request<{ message: string; moveId: number }>(workspace, {
         ...identity,
         op: 'post',
-        partner: partner.id,
+        partner:
+          c.partner && w.partnerName.trim().toLowerCase() === partner.toLowerCase()
+            ? c.partner
+            : partner,
         ...payload,
         files,
         note,
@@ -329,7 +315,6 @@ export function Runner({
             className="rounded-md border bg-background p-2 font-mono text-xs leading-relaxed"
             value={output}
             onChange={(e) => {
-              if (counterparty(e.target.value) !== hint) setPartner(null)
               setReview(e.target.value)
               setWarning('')
             }}
@@ -340,28 +325,14 @@ export function Runner({
             <p role="status" className={parsed.error ? 'text-muted-foreground' : 'text-emerald-600'}>
               {parsed.error ||
                 (!partner
-                  ? 'Confirm the Odoo partner.'
+                  ? 'Enter a customer or vendor name above.'
                   : 'Required fields present · Verify before posting.')}
             </p>
           )}
-          <Partner
-            workspace={workspace}
-            p={p}
-            company={c.company}
-            hint={hint}
-            selected={partner}
-            onChange={(v) => {
-              setPartner(v)
-              if (v)
-                setReview(
-                  output.replace(/^(Customer|Vendor):.*$/m, (_, label: string) => label + ': ' + v.name),
-                )
-            }}
-            required
-          />
           <p className="text-muted-foreground">
-            Use existing Odoo product names or leave Product blank and enter a description. Taxes must be
-            None. Account and journal must match Configuration.
+            Posting creates missing partners and service products in this company. Check names above.
+            Leave Product blank for a description-only line. Taxes must be None. Account and journal must
+            match Configuration.
           </p>
           {c.method ? (
             <label>
