@@ -20,6 +20,18 @@ import { success } from '../common/api-response'
 export class StudioController {
   constructor(@Inject(BrandsService) private readonly brands: BrandsService) {}
 
+  @Post('knowledge')
+  @WorkspacePermission('read')
+  async knowledge(@Body() input: unknown) {
+    return success(await this.brands.knowledge(input))
+  }
+
+  @Post('knowledge/save')
+  @WorkspacePermission('write')
+  async saveKnowledge(@Body() input: unknown) {
+    return success(await this.brands.saveKnowledge(input))
+  }
+
   @Post('analyze')
   @WorkspacePermission('admin')
   async analyze(@Body() input: unknown) {

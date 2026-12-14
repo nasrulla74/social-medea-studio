@@ -1,6 +1,7 @@
 import { BrandIntelligence } from '../components/brands/BrandIntelligence'
 import type { BrandRequest } from '../schemas/brand.schema'
-import { Sparkles } from 'lucide-react'
+import { Knowledge } from '../components/brands/Knowledge'
+import { Sparkles, BookOpen } from 'lucide-react'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Archive, ArchiveRestore, Copy, Plus, RefreshCw, Share2, X, Pencil } from 'lucide-react'
@@ -62,6 +63,7 @@ function Studio({ workspace, role }: { workspace: string; role: string }) {
   const [selected, setSelected] = useState('')
   const [accounts, setAccounts] = useState(false)
   const [message, setMessage] = useState('')
+  const [knowledge, setKnowledge] = useState<Brand | null>(null)
   const [analysis, setAnalysis] = useState<Brand | null>(null)
   const [form, setForm] = useState<{
     clientId: string
@@ -305,6 +307,10 @@ function Studio({ workspace, role }: { workspace: string; role: string }) {
                     Social accounts
                   </Button>
                 </div>
+                <Button variant="outline" className="w-full" onClick={() => setKnowledge(current)}>
+                  <BookOpen />
+                  Brand knowledge
+                </Button>
                 {admin && !current.archivedAt && (
                   <Button disabled={blocked} className="w-full" onClick={() => setAnalysis(current)}>
                     <Sparkles />
@@ -338,6 +344,17 @@ function Studio({ workspace, role }: { workspace: string; role: string }) {
             readOnly={!writable || !!current.archivedAt}
           />
         </section>
+      )}
+      {knowledge && (
+        <Knowledge
+          brand={knowledge}
+          workspace={workspace}
+          writable={writable && online}
+          close={(saved) => {
+            if (saved) setMessage(knowledge.name + ' knowledge saved.')
+            setKnowledge(null)
+          }}
+        />
       )}
       {analysis && admin && (
         <BrandIntelligence

@@ -7,6 +7,9 @@ import type {
 } from '@social-medea/shared-types'
 
 export function mapBrand(record: DatabaseBrand): Brand {
+  // Long reference documents are loaded only by the knowledge editor.
+  const guidelines = record.contentGuidelines ? { ...record.contentGuidelines as Record<string,unknown> } : null
+  if (guidelines) delete guidelines.knowledge
   return {
     ...record,
 
@@ -22,7 +25,7 @@ export function mapBrand(record: DatabaseBrand): Brand {
       record.audiences as unknown as Brand['audiences'],
 
     contentGuidelines:
-      record.contentGuidelines as Brand['contentGuidelines'],
+      guidelines as unknown as Brand['contentGuidelines'],
 
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),

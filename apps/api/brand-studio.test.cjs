@@ -76,3 +76,43 @@ test('validates suggestions and explicitly limits brand data sent to providers',
     assert.throws(() => parseReport(raw), /Incomplete AI report/)
   }
 })
+
+const { readKnowledge, aiKnowledge, knowledgeSchema } = require('./dist/brands/knowledge')
+const { mapBrand } = require('./dist/brands/brands.mapper')
+test('knowledge stays out of directory responses and AI receives only approved documents', () => {
+  const record = {
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    voice: { preferredWords: ['Ocean'] },
+    contentGuidelines: {
+      contentPillars: ['Fishing'],
+      knowledge: {
+        documents: [
+          { title: 'Private', text: 'private facts', allowAI: false },
+          { title: 'Public', text: 'public facts', allowAI: true },
+        ],
+      },
+    },
+  }
+  const knowledge = readKnowledge(record)
+  assert.deepEqual(knowledge.approved, ['Ocean'])
+  assert.deepEqual(knowledge.pillars, ['Fishing'])
+  const brand = mapBrand(record)
+  assert(!JSON.stringify(brand).includes('private facts'))
+  assert(!brandPrompt(brand, '').includes('public facts'))
+  const prompt = brandPrompt(brand, '', aiKnowledge(knowledge))
+  assert(prompt.includes('public facts'))
+  assert(!prompt.includes('private facts'))
+  assert.equal(readKnowledge(record).documents.length, 2)
+})
+test('knowledge validates pricing, terminology, document size and FAQ answers', () => {
+  const base = readKnowledge({ voice: null, contentGuidelines: null })
+  for (const patch of [
+    { approved: ['Hello'], prohibited: ['hello'] },
+    { offerings: [{ name: 'Shirt', kind: 'Product', description: '', price: '-1', currency: 'MVR' }] },
+    { documents: [{ title: 'Large', text: 'x'.repeat(40001), allowAI: false }] },
+    { faqs: [{ question: 'Where?', answer: ' ' }] },
+  ]) {
+    assert(!knowledgeSchema.safeParse({ ...base, ...patch }).success)
+  }
+})

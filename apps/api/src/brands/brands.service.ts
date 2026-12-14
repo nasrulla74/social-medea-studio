@@ -20,6 +20,7 @@ import { brandSchema } from '../common/validation/brand.schema'
 import { generateText } from '../ai/models'
 import { unseal } from '../ai/credentials'
 import { generation, brandPrompt, parseReport } from './intelligence'
+import { identity, updateKnowledge, readKnowledge, aiKnowledge } from './knowledge'
 import { mapBrand } from './brands.mapper'
 
 const listSchema = z.strictObject({
@@ -41,8 +42,36 @@ export class BrandsService {
     private readonly clients: ClientsRepository
   ) {}
 
+  async knowledge(input:unknown) {
+    const {clientId,brandId}=validate(identity,input)
+    const record=await this.find(clientId,brandId)
+    return {updatedAt:record.updatedAt.toISOString(),knowledge:readKnowledge(record)}
+  }
+
+  async saveKnowledge(input:unknown) {
+    const {clientId,brandId,updatedAt,knowledge}=validate(updateKnowledge,input)
+    const workspaceId=getWorkspaceId()
+    return this.database.$transaction(async tx=>{
+      await lockWritableClient(tx,clientId)
+      const record=await this.find(clientId,brandId,tx)
+      if(record.archivedAt||record.updatedAt.toISOString()!==updatedAt)
+        throw new ConflictException('Brand changed or archived. Reopen knowledge before saving.')
+      const {instructions,pillars,approved,prohibited,...reference}=knowledge
+      const saved=await tx.brand.update({
+        where:{workspaceId_id:{workspaceId,id:brandId},clientId},
+        data:{
+          updatedBy:getUserId(),
+          voice:{tones:[],personality:[],writingStyle:null,guidelines:null,exampleMessages:[],...record.voice as Prisma.JsonObject,preferredWords:approved,prohibitedWords:prohibited},
+          contentGuidelines:{preferredTopics:[],prohibitedTopics:[],keywords:[],hashtags:[],contentLanguages:[],callToActionExamples:[],...record.contentGuidelines as Prisma.JsonObject,contentPillars:pillars,additionalInstructions:instructions||null,knowledge:reference},
+        },
+        select:{updatedAt:true}
+      })
+      return {updatedAt:saved.updatedAt.toISOString()}
+    })
+  }
+
   async analyze(input: unknown) {
-    const {clientId,brandId,connectionId,updatedAt,brief} = validate(generation,input)
+    const {clientId,brandId,connectionId,updatedAt,brief,includeKnowledge} = validate(generation,input)
     const workspaceId = getWorkspaceId()
     const record = await this.database.brand.findFirst({
       where: {workspaceId, clientId, id:brandId, archivedAt:null, client:{archivedAt:null}},
@@ -55,7 +84,7 @@ export class BrandsService {
     if (!ai) throw new NotFoundException('Select an active AI connection.')
     const provider = z.enum(['openai','google','anthropic','openrouter']).parse(ai.provider)
     const key = unseal(ai.credential,workspaceId+':'+ai.id+':'+provider)
-    return parseReport(await generateText(provider,key,ai.model,brandPrompt(mapBrand(record),brief)))
+    return parseReport(await generateText(provider,key,ai.model,brandPrompt(mapBrand(record),brief,includeKnowledge?aiKnowledge(readKnowledge(record)):undefined)))
   }
 
   async directory() {
@@ -224,6 +253,7 @@ export class BrandsService {
       }
 
       const contentGuidelines = {
+        ...record?.contentGuidelines as Prisma.JsonObject,
         contentPillars: request.contentPillars ?? guidelines?.contentPillars ?? [],
         preferredTopics: request.preferredTopics ?? guidelines?.preferredTopics ?? [],
         prohibitedTopics: request.prohibitedTopics ?? guidelines?.prohibitedTopics ?? [],

@@ -46,6 +46,7 @@ export function BrandIntelligence({
   const ai =
     available.find((c) => c.id === choice) ??
     (!choice ? (available.find((c) => c.name === 'openai-key') ?? available[0]) : undefined)
+  const [includeKnowledge, setIncludeKnowledge] = useState(false)
   const [brief, setBrief] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -62,6 +63,7 @@ export function BrandIntelligence({
         updatedAt: brand.updatedAt,
         connectionId: ai.id,
         brief,
+        includeKnowledge,
       })
       setReport(result)
       setSelected([])
@@ -130,8 +132,8 @@ export function BrandIntelligence({
         <DialogHeader>
           <DialogTitle>Brand intelligence · {brand.name}</DialogTitle>
           <DialogDescription>
-            Generate sends this brand’s profile, audience details, guidelines and brief to the selected
-            AI provider. Usage charges may apply.
+            Generate sends this brand’s profile, audience details, guidelines, terminology and brief to
+            the selected AI provider. Usage charges may apply.
           </DialogDescription>
         </DialogHeader>
         <fieldset disabled={busy} className="space-y-2 text-xs">
@@ -164,6 +166,14 @@ export function BrandIntelligence({
               </p>
             )
           )}
+          <label className="block">
+            <input
+              type="checkbox"
+              checked={includeKnowledge}
+              onChange={(e) => setIncludeKnowledge(e.target.checked)}
+            />{' '}
+            Include business details, products, services, FAQs and documents marked for AI
+          </label>
           <label className="block">
             Optional brief
             <textarea
