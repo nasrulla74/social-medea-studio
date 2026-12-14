@@ -44,7 +44,7 @@ export function Runner({
   const [source, setSource] = useState<Record<Slot, SourceFile | null>>({ bill: null, slip: null })
   const [slot, setSlot] = useState<Slot>('bill')
   const [text, setText] = useState(''),
-    [attach, setAttach] = useState({ bill: c.attach, slip: c.attach, text: c.attach })
+    [attach, setAttach] = useState({ bill: c.attach, slip: c.attach, text: true })
   const [pay, setPay] = useState(!!c.method)
   const [job, setJob] = useState(''),
     [warning, setWarning] = useState(''),
@@ -101,7 +101,7 @@ export function Runner({
   const files = [attach.bill && source.bill, attach.slip && source.slip].filter(
     (v): v is SourceFile => !!v,
   )
-  const note = attach.text ? text : ''
+  const note = attach.text ? text.trim() : ''
   function reset() {
     setReview(undefined)
     setExtracted(false)
@@ -141,7 +141,8 @@ export function Runner({
             : partner,
         ...payload,
         files,
-        note,
+        note: '',
+        ...(note ? { receiptNote: note } : {}),
       })
       setDone('Posted #' + result.moveId + ' · ' + result.message)
     })
@@ -259,14 +260,14 @@ export function Runner({
             value={text}
             onChange={(e) => setText(e.target.value)}
           />
-          {text && (
+          {text.trim() && (
             <label>
               <input
                 type="checkbox"
                 checked={attach.text}
                 onChange={(e) => setAttach({ ...attach, text: e.target.checked })}
               />{' '}
-              Attach source text
+              Add receipt text as a Note line (visible on the document)
             </label>
           )}
           {ai ? (
@@ -355,7 +356,7 @@ export function Runner({
             disabled={!cat || loading || !partner || !parsed.data || !!job}
           >
             <Send />
-            {pay ? 'Post + payment' : 'Post document'} · {files.length + Number(!!note)} attached
+            {pay ? 'Post + payment' : 'Post document'} · {files.length} attached{note ? ' · 1 note' : ''}
           </Button>
           <button type="button" className="text-muted-foreground hover:underline" onClick={reset}>
             Clear document

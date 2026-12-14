@@ -137,12 +137,16 @@ it('pastes both sources and posts only the selected attachment after review', as
     },
   })
   expect(button).toBeEnabled()
+  fireEvent.change(screen.getByLabelText('Source text'), { target: { value: 'Receipt\nPaid' } })
+  expect(screen.getByLabelText(/Add receipt text/)).toBeChecked()
   fireEvent.click(button)
   await screen.findByText(/Posted #77/)
   expect(submit.mock.calls.filter(([r]) => r.body.op === 'post').map(([r]) => r.body)).toMatchObject([
     {
       files: [{ name: 'slip.png' }],
       partner: 'New vendor',
+      receiptNote: 'Receipt\nPaid',
+      note: '',
       total: 10,
       reference: 'EDITED',
       lines: [{ product: 'Rent', quantity: 1, unitPrice: 10 }],

@@ -92,6 +92,9 @@ for (const config of [sale, bill]) {
           calls.push(model + '.' + method)
           if (model === 'account.move' && method === 'create') {
             assert.equal(args[0].invoice_line_ids[0][2].account_id, config.account)
+            assert.deepEqual(args[0].invoice_line_ids.slice(1), [
+              [0, 0, { display_type: 'line_note', name: 'Receipt\nPaid', sequence: 1000 }],
+            ])
             return 12
           }
           if (model === 'ir.attachment') {
@@ -144,7 +147,7 @@ for (const config of [sale, bill]) {
         client,
         config,
         cat,
-        { ...input, note: config === sale ? 'receipt' : '' },
+        { ...input, receiptNote: 'Receipt\nPaid', note: config === sale ? 'receipt' : '' },
         async () => {},
       )
       assert.match(result.message, /partial/)

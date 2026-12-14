@@ -24,6 +24,8 @@ Review and edit the labeled text before posting. The provided prompt copies the 
 
 Posting looks up names in the selected company and shared records. It reuses unique case-insensitive matches and stops for ambiguous or archived matches. Missing customers, vendors and named service products are created in the selected company. The Odoo login needs permission to create those records. Review spelling carefully because a typo can create a new record. These records can remain if a later step fails.
 
+Pasted receipt text appears as one Note line below the items by default. It preserves line breaks and may appear on customer-facing invoices. Clear **Add receipt text as a Note line** to use the text for extraction only. Image attachments remain independent.
+
 **Post + payment** creates and verifies the draft, attaches selected files to the move, posts it and registers payment. Uncheck payment to post only the document. Up to 50 tax-free product lines in company currency can use the same mapped account and journal. Use exact, unique Odoo product names, or leave Product blank and enter a description. Use Odoo directly for foreign currency or tax-split entries. Check the resulting payment status and balance. Bank reconciliation may still be needed.
 
 ## Errors and recovery

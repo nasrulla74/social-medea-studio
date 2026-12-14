@@ -102,6 +102,7 @@ export const posting = run.extend({
     })
     .nullable(),
   files: z.array(image).max(2),
+  receiptNote: z.string().trim().max(30000).optional(),
   note: z.string().max(30000),
 })
 export type Posting = z.infer<typeof posting>

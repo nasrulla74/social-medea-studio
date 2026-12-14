@@ -214,20 +214,25 @@ export async function postDocument(
         currency_id: cat.currency.id,
         invoice_date: p.date,
         ...(p.due ? { invoice_date_due: p.due } : {}),
-        invoice_line_ids: (
-          p.lines ?? [{ product: '', description: p.description, quantity: 1, unitPrice: p.total }]
-        ).map((line) => [
-          0,
-          0,
-          {
-            ...(line.product ? { product_id: products.get(line.product) } : {}),
-            name: line.description || line.product,
-            quantity: line.quantity,
-            price_unit: line.unitPrice,
-            account_id: w.account,
-            tax_ids: [[6, 0, []]],
-          },
-        ]),
+        invoice_line_ids: [
+          ...(
+            p.lines ?? [{ product: '', description: p.description, quantity: 1, unitPrice: p.total }]
+          ).map((line) => [
+            0,
+            0,
+            {
+              ...(line.product ? { product_id: products.get(line.product) } : {}),
+              name: line.description || line.product,
+              quantity: line.quantity,
+              price_unit: line.unitPrice,
+              account_id: w.account,
+              tax_ids: [[6, 0, []]],
+            },
+          ]),
+          ...(p.receiptNote
+            ? [[0, 0, { display_type: 'line_note', name: p.receiptNote, sequence: 1000 }]]
+            : []),
+        ],
       },
     ]),
   )
