@@ -13,6 +13,7 @@ import { useNavigation } from '@/hooks/useNavigation'
 
 import './App.css'
 
+import { BrandStudio } from '@/features/clients/pages/BrandStudio'
 import { AiPage } from '@/features/ai/AiPage'
 
 function App() {
@@ -31,6 +32,9 @@ function App() {
 
   function renderPage() {
     switch (activePage) {
+      case 'brand-studio':
+        return <BrandStudio />
+
       case 'ai-agents':
         return <AiPage />
 

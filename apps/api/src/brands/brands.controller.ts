@@ -15,6 +15,18 @@ import { BrandsService } from './brands.service'
 import { WorkspaceAccess } from '../common/context/workspace-access.decorator'
 import { success } from '../common/api-response'
 
+@Controller('brand-studio')
+@WorkspaceAccess()
+export class StudioController {
+  constructor(@Inject(BrandsService) private readonly brands: BrandsService) {}
+
+  @Get()
+  @WorkspacePermission('read')
+  async directory() {
+    return success(await this.brands.directory())
+  }
+}
+
 @Controller('clients/:clientId/brands')
 @WorkspaceAccess()
 export class BrandsController {

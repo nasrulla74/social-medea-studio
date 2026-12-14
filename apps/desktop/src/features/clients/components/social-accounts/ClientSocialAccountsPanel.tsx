@@ -69,6 +69,7 @@ import {
 
 type Props = {
   clientId: EntityId
+  scopedBrand?: EntityId
   readOnly?: boolean
   disabled?: boolean
 }
@@ -92,6 +93,7 @@ function PlatformIcon({ platform }: { platform: SocialPlatform }) {
 
 export function ClientSocialAccountsPanel({
   clientId,
+  scopedBrand,
   readOnly = false,
   disabled = false,
 }: Props) {
@@ -124,8 +126,8 @@ export function ClientSocialAccountsPanel({
     accounts.isFetching ||
     Boolean(form || archiveTarget)
 
-  const brandRecords = brands.data ?? []
-  const records = accounts.data ?? []
+  const brandRecords = (brands.data ?? []).filter(b => !scopedBrand || b.id === scopedBrand)
+  const records = (accounts.data ?? []).filter(a => !scopedBrand || a.brandId === scopedBrand)
   const selected = records.find(account => account.id === selectedId)
 
   const brandName = (id: EntityId) =>
@@ -310,6 +312,7 @@ export function ClientSocialAccountsPanel({
         </div>
 
         <select
+          hidden={!!scopedBrand}
           aria-label="Filter by brand"
           value={brandFilter}
           onChange={event => setBrandFilter(event.target.value)}

@@ -51,6 +51,7 @@ export async function invalidateClientData(
   clientId?: EntityId
 ): Promise<void> {
   const tasks = [
+    queryClient.invalidateQueries({ queryKey: ['brand-studio'] }),
     invalidateClientLists(queryClient),
     invalidateClientStatistics(queryClient),
   ]

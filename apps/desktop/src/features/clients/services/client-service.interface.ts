@@ -141,6 +141,8 @@ export interface ClientService {
 
   archiveClientSubscription(clientId: EntityId, id: EntityId, archived: boolean): Promise<ClientSubscription>
 
+  brandDirectory(): Promise<{ id: string; code: string; name: string; brands: Brand[] }[]>
+
   listBrands(
     clientId: EntityId,
     includeArchived?: boolean

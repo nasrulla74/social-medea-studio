@@ -37,7 +37,30 @@ const color = z.string().trim()
   .transform(value => value || null)
   .nullable()
 
+const traits = z.array(z.string().trim().min(1).max(150)).max(40)
+const age = z.int().min(0).max(120).nullable()
+const audience = z.strictObject({
+  name: z.string().trim().min(1).max(120),
+  description: text(2000),
+  minimumAge: age,
+  maximumAge: age,
+  interests: traits,
+  painPoints: traits,
+  goals: traits,
+  demographics: traits,
+  locations: traits,
+  languages: traits,
+  countries: z.array(z.string().regex(/^[A-Z]{2}$/)).max(40),
+}).refine(a => a.minimumAge === null || a.maximumAge === null || a.minimumAge <= a.maximumAge,
+  { message: 'Minimum age must not exceed maximum age.', path: ['maximumAge'] })
+
 export const brandSchema = z.strictObject({
+  preferredTopics: traits.optional(),
+  prohibitedTopics: traits.optional(),
+  keywords: traits.optional(),
+  hashtags: traits.optional(),
+  contentLanguages: traits.optional(),
+  audiences: z.array(audience).max(30).optional(),
   name: z.string().trim().min(2).max(150),
   tagline: text(250),
   description: text(5000),

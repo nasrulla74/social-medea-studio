@@ -494,6 +494,7 @@ function validateBusinessRequest(
 
   const routes: Record<string, string[]> = {
     GET: [
+      '/brand-studio',
       '/ai-connections',
       '/ai-agents',
       '/clients',

@@ -380,6 +380,10 @@ export class ApiClientService implements ClientService {
 
   // Brands
 
+  brandDirectory() {
+    return this.request<Awaited<ReturnType<ClientService['brandDirectory']>>>('GET', '/brand-studio')
+  }
+
   listBrands(clientId: string, includeArchived = false) {
     return this.listRecords<Brand>(
       `${clientPath(clientId)}/brands`, includeArchived

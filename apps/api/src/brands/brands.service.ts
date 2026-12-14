@@ -38,6 +38,19 @@ export class BrandsService {
     private readonly clients: ClientsRepository
   ) {}
 
+  async directory() {
+    const workspaceId = getWorkspaceId()
+    const clients = await this.database.client.findMany({
+      where: { workspaceId, archivedAt: null },
+      select: {
+        id: true, name: true, code: true,
+        brands: { where: { workspaceId }, orderBy: { name: 'asc' } },
+      },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    })
+    return clients.map(client => ({ ...client, brands: client.brands.map(mapBrand) }))
+  }
+
   async find(
     clientId: string,
     id: string,
@@ -189,17 +202,18 @@ export class BrandsService {
 
       const contentGuidelines = {
         contentPillars: guidelines?.contentPillars ?? [],
-        preferredTopics: guidelines?.preferredTopics ?? [],
-        prohibitedTopics: guidelines?.prohibitedTopics ?? [],
-        keywords: guidelines?.keywords ?? [],
-        hashtags: guidelines?.hashtags ?? [],
-        contentLanguages: guidelines?.contentLanguages ?? [],
+        preferredTopics: request.preferredTopics ?? guidelines?.preferredTopics ?? [],
+        prohibitedTopics: request.prohibitedTopics ?? guidelines?.prohibitedTopics ?? [],
+        keywords: request.keywords ?? guidelines?.keywords ?? [],
+        hashtags: request.hashtags ?? guidelines?.hashtags ?? [],
+        contentLanguages: request.contentLanguages ?? guidelines?.contentLanguages ?? [],
         callToActionExamples:
           guidelines?.callToActionExamples ?? [],
         additionalInstructions: request.contentInstructions,
       }
 
       const data = {
+        ...(request.audiences ? { audiences: request.audiences } : {}),
         name: request.name,
         tagline: request.tagline,
         description: request.description,
@@ -258,7 +272,7 @@ export class BrandsService {
                 getWorkspaceId(), 'brand', tx
               ),
 
-              audiences: [],
+              audiences: request.audiences ?? [],
               createdBy: getUserId(),
             },
           })

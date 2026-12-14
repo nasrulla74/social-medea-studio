@@ -792,6 +792,12 @@ export class MockClientService implements ClientService {
     return brand
   }
 
+  async brandDirectory() {
+    return this.clients.filter(c => !c.archivedAt).map(({ id, name, code }) => ({
+      id, name, code, brands: this.relations.brands.filter(b => b.clientId === id),
+    }))
+  }
+
   async listBrands(
     clientId: EntityId,
     includeArchived = false
@@ -896,14 +902,14 @@ export class MockClientService implements ClientService {
         prohibitedWords: existing?.voice?.prohibitedWords ?? [],
         exampleMessages: existing?.voice?.exampleMessages ?? [],
       },
-      audiences: existing?.audiences ?? [],
+      audiences: data.audiences ?? existing?.audiences ?? [],
       contentGuidelines: {
         contentPillars: existing?.contentGuidelines?.contentPillars ?? [],
-        preferredTopics: existing?.contentGuidelines?.preferredTopics ?? [],
-        prohibitedTopics: existing?.contentGuidelines?.prohibitedTopics ?? [],
-        keywords: existing?.contentGuidelines?.keywords ?? [],
-        hashtags: existing?.contentGuidelines?.hashtags ?? [],
-        contentLanguages: existing?.contentGuidelines?.contentLanguages ?? [],
+        preferredTopics: data.preferredTopics ?? existing?.contentGuidelines?.preferredTopics ?? [],
+        prohibitedTopics: data.prohibitedTopics ?? existing?.contentGuidelines?.prohibitedTopics ?? [],
+        keywords: data.keywords ?? existing?.contentGuidelines?.keywords ?? [],
+        hashtags: data.hashtags ?? existing?.contentGuidelines?.hashtags ?? [],
+        contentLanguages: data.contentLanguages ?? existing?.contentGuidelines?.contentLanguages ?? [],
         callToActionExamples: existing?.contentGuidelines?.callToActionExamples ?? [],
         additionalInstructions: data.contentInstructions,
       },
