@@ -94,6 +94,23 @@ for (const config of [sale, bill]) {
             assert.equal(args[0].invoice_line_ids[0][2].account_id, config.account)
             return 12
           }
+          if (model === 'ir.attachment') {
+            if (method === 'fields_get') return { raw: { type: 'binary' } }
+            if (method === 'read')
+              return [
+                {
+                  id: 3,
+                  res_id: 12,
+                  res_model: 'account.move',
+                  checksum: require('node:crypto').createHash('sha1').update('receipt').digest('hex'),
+                },
+              ]
+            assert.equal(args[0].res_id, 12)
+            assert.equal(args[0].raw, Buffer.from('receipt').toString('base64'))
+            assert.equal('datas' in args[0], false)
+            assert.equal(context.image_no_postprocess, true)
+            return 3
+          }
           if (method === 'read')
             return [
               {
@@ -110,10 +127,6 @@ for (const config of [sale, bill]) {
                 name: 'TEST',
               },
             ]
-          if (model === 'ir.attachment') {
-            assert.equal(args[0].res_id, 12)
-            return 3
-          }
           if (method === 'action_post') {
             posted = true
             return false
@@ -355,4 +368,31 @@ test('ambiguous or archived records block creation', async () => {
     await assert.rejects(preflight(client, bill, cat, { ...input, partner: 'Sam' }), expected)
     await assert.rejects(resolveProducts(client, bill, { lines: [{ product: 'Sam' }] }), expected)
   }
+})
+
+test('selects legacy attachment encoding or fails before creating an unsupported draft', async () => {
+  const { attachmentField } = require('./dist/workflows/posting')
+  assert.equal(
+    await attachmentField({
+      call: async () => ({ datas: { type: 'binary' }, raw: { type: 'binary' } }),
+    }),
+    'datas',
+  )
+  const calls = []
+  await assert.rejects(
+    postDocument(
+      {
+        call: async (model, method) => {
+          calls.push(method)
+          return {}
+        },
+      },
+      sale,
+      cat,
+      { ...input, note: 'receipt' },
+      async () => {},
+    ),
+    /attachment fields/,
+  )
+  assert.deepEqual(calls, ['fields_get'])
 })

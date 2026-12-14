@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { Catalogue, WorkflowConfig } from '@social-medea/shared-types'
 import { ensure, relation, type Client } from './odoo'
@@ -178,6 +179,20 @@ export async function preflight(client: Client, w: WorkflowConfig, cat: Catalogu
   )
   return partner
 }
+export async function attachmentField(client: Client) {
+  const fields = z
+    .record(z.string(), z.object({ type: z.string() }))
+    .parse(
+      await client.call('ir.attachment', 'fields_get', [['datas', 'raw']], { attributes: ['type'] }),
+    )
+  if (fields.datas?.type === 'binary') return 'datas'
+  ensure(
+    fields.raw?.type === 'binary',
+    'Odoo attachment fields unavailable. Check attachment permissions.',
+  )
+  return 'raw'
+}
+
 export async function postDocument(
   client: Client,
   w: WorkflowConfig,
@@ -187,6 +202,7 @@ export async function postDocument(
   products = new Map<string, number>(),
 ) {
   const { call } = client
+  const field = p.files.length || p.note ? await attachmentField(client) : null
   const moveId = id.parse(
     await call('account.move', 'create', [
       {
@@ -240,17 +256,38 @@ export async function postDocument(
     files.push({ name: 'source.txt', mime: 'text/plain', data: Buffer.from(p.note).toString('base64') })
   for (const file of files) {
     await checkpoint('Attaching document')
-    id.parse(
-      await call('ir.attachment', 'create', [
-        {
-          res_model: 'account.move',
-          res_id: moveId,
-          name: file.name,
-          mimetype: file.mime,
-          datas: file.data,
-          type: 'binary',
-        },
-      ]),
+    ensure(field, 'Missing attachment field.')
+    const attachmentId = id.parse(
+      await call(
+        'ir.attachment',
+        'create',
+        [
+          {
+            res_model: 'account.move',
+            res_id: moveId,
+            name: file.name,
+            mimetype: file.mime,
+            [field]: file.data,
+            type: 'binary',
+          },
+        ],
+        {},
+        { image_no_postprocess: true },
+      ),
+    )
+    const [stored] = z
+      .array(z.object({ id, checksum: z.string(), res_model: z.string(), res_id: id }))
+      .parse(
+        await call('ir.attachment', 'read', [[attachmentId]], {
+          fields: ['checksum', 'res_model', 'res_id'],
+        }),
+      )
+    ensure(
+      stored?.id === attachmentId &&
+        stored.res_model === 'account.move' &&
+        stored.res_id === moveId &&
+        stored.checksum === createHash('sha1').update(Buffer.from(file.data, 'base64')).digest('hex'),
+      'Attachment verification failed. Inspect the file on the draft.',
     )
   }
   await checkpoint('Posting document')
