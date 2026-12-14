@@ -19,6 +19,8 @@ export function useNavigation() {
     ) ?? navigationItems[0]
 
   function navigate(page: NavigationId) {
+    if (page === activePage || document.querySelector('[data-post-busy="true"]')) return
+    if (document.querySelector('[data-unsaved-post="true"]') && !window.confirm("Discard unsaved content?")) return
     setActivePage(page)
   }
 

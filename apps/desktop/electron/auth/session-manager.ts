@@ -508,6 +508,7 @@ function validateBusinessRequest(
       `${nested}/${id}`,
     ],
     POST: [
+      '/content/(?:list|save|submit|review|generate|image)',
       '/media/(?:configure|test|list|prepare|finish|access|history|edit)',
       '/brand-studio/knowledge',
       '/brand-studio/knowledge/save',
@@ -624,7 +625,7 @@ function authenticatedRequest(input: DesktopBusinessRequest, vault:boolean): Pro
           credentials: 'omit',
           redirect: 'error',
           cache: 'no-store',
-          signal: AbortSignal.timeout(['/workflows', '/brand-studio/analyze'].includes(input.path) ? 180000 : (input.path.startsWith('/ai-connections/')||input.path.startsWith('/media/')) ? 50000 : 15000),
+          signal: AbortSignal.timeout(['/workflows', '/brand-studio/analyze', '/content/generate', '/content/image'].includes(input.path) ? 180000 : (input.path.startsWith('/ai-connections/')||input.path.startsWith('/media/')) ? 50000 : 15000),
           ...(input.method !== 'GET'
             ? { body: JSON.stringify(input.body ?? {}) }
             : {}),

@@ -1,3 +1,4 @@
+import { ContentStudio } from '@/features/content/ContentStudio'
 import {MediaLibrary} from '@/features/media/MediaLibrary'
 import { WorkflowsPage } from '@/features/workflows/WorkflowsPage'
 import { ClientsPage } from '@/features/clients'
@@ -35,6 +36,11 @@ function App() {
     switch (activePage) {
       case 'brand-studio':
         return <BrandStudio />
+
+      case 'content-studio':
+        return <ContentStudio />
+      case 'content-calendar':
+        return <ContentStudio agenda />
 
       case 'media-library':
         return <MediaLibrary />

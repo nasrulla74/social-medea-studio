@@ -155,3 +155,13 @@ export async function generateText(provider: Provider, key: string, selected: st
     throw new BadRequestException('No usable text returned. Check model support or try another model.')
   return text
 }
+
+export async function generateArtwork(key:string,prompt:string) {
+ const data=await fetchData(roots.openai+'/images/generations',{
+ method:'POST',headers:{...headers('openai',key),'Content-Type':'application/json'},
+ body:JSON.stringify({model:'gpt-image-1',prompt,size:'1024x1024',quality:'medium',output_format:'png',n:1}),
+ signal:AbortSignal.timeout(150000)})
+ const image=z.string().max(16000000).startsWith('iVBORw0KGgo').base64().safeParse(data?.data?.[0]?.b64_json)
+ if(!image.success)throw new BadRequestException('The provider did not return a usable PNG.')
+ return image.data
+}

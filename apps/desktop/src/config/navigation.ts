@@ -3,6 +3,7 @@ import {
   Users,
   Palette,
   Images,
+  PenLine,
   Bot,
   CalendarDays,
   Megaphone,
@@ -52,6 +53,12 @@ export const navigationItems = [
     label: 'AI Agents',
     icon: Bot,
     description: 'Configure and manage AI agents',
+  },
+  {
+    id: 'content-studio',
+    label: 'AI Content Studio',
+    icon: PenLine,
+    description: 'Write and review brand posts',
   },
   {
     id: 'content-calendar',

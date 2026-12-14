@@ -41,6 +41,7 @@ TABLES = [
     "media_storage",
     "media_assets",
     "media_events",
+    "content_posts",
 ]
 
 

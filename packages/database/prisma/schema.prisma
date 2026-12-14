@@ -223,6 +223,7 @@ enum BrandStatus {
 
 model Brand {
   mediaAssets MediaAsset[]
+  posts ContentPost[]
   id                String      @id @default(uuid())
   workspaceId       String
   clientId          String
@@ -725,6 +726,7 @@ model MediaAsset {
   archived Boolean @default(false)
   createdAt DateTime @default(now())
   events MediaEvent[]
+  posts ContentPost[]
   @@unique([workspaceId,brandId,sha256])
   @@index([workspaceId,ready,createdAt])
   @@map("media_assets")
@@ -739,4 +741,31 @@ model MediaEvent {
   createdAt DateTime @default(now())
   @@index([assetId,createdAt])
   @@map("media_events")
+}
+
+model ContentPost {
+  id String @id @default(uuid())
+  workspaceId String
+  clientId String
+  brandId String
+  brand Brand @relation(fields:[workspaceId,clientId,brandId],references:[workspaceId,clientId,id],onDelete:Restrict)
+  platform String
+  brief String
+  caption String
+  hashtags String
+  imagePrompt String
+  assetId String?
+  asset MediaAsset? @relation(fields:[assetId],references:[id],onDelete:Restrict)
+  day String?
+  status String @default("draft")
+  feedback String @default("")
+  revision Int @default(1)
+  authorId String
+  approvedBy String?
+  approvedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([workspaceId,brandId,updatedAt])
+  @@index([workspaceId,day])
+  @@map("content_posts")
 }
