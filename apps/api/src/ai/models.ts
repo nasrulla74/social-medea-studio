@@ -118,3 +118,40 @@ export async function testModel(provider: Provider, key: string, selected: strin
     )
   return { connected: true, status: 200, verified: true, model }
 }
+
+export async function generateText(provider: Provider, key: string, selected: string, prompt: string) {
+  const model = provider === 'openai' && /^gpt-/i.test(selected) ? selected.toLowerCase() : selected
+  const google = provider === 'google',
+    anthropic = provider === 'anthropic'
+  if (google && !/^[a-zA-Z0-9._-]+$/.test(model))
+    throw new BadRequestException('Choose a Gemini model ID.')
+  const path = google
+    ? '/models/' + model + ':generateContent'
+    : anthropic
+      ? '/messages'
+      : '/chat/completions'
+  const body = google
+    ? {
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 5000 },
+      }
+    : {
+        model,
+        messages: [{ role: 'user', content: prompt }],
+        ...(provider === 'openai' ? { max_completion_tokens: 5000 } : { max_tokens: 5000 }),
+      }
+  const data = await fetchData(roots[provider] + path, {
+    method: 'POST',
+    headers: { ...headers(provider, key), 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(85000),
+  })
+  const text = google
+    ? data?.candidates?.[0]?.content?.parts?.find?.((p: { thought?: boolean }) => !p.thought)?.text
+    : anthropic
+      ? data?.content?.find?.((p: { type: string }) => p.type === 'text')?.text
+      : data?.choices?.[0]?.message?.content
+  if (typeof text !== 'string' || text.length > 40000)
+    throw new BadRequestException('No usable text returned. Check model support or try another model.')
+  return text
+}

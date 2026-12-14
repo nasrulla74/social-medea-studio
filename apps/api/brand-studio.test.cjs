@@ -49,3 +49,30 @@ test('accounts for legacy profiles and validates audience age ranges and country
     assert.equal(schema.safeParse([{ ...group, ...patch }]).success, false)
   }
 })
+
+const { parseReport, brandPrompt } = require('./dist/brands/intelligence')
+test('validates suggestions and explicitly limits brand data sent to providers', () => {
+  const report = {
+    analysis: 'Summary',
+    missing: [],
+    contentPillars: ['Nature'],
+    hashtags: ['#Nature'],
+    voiceGuidelines: 'Clear',
+    contentInstructions: 'Brief',
+    audiences: [{ name: 'Visitors', description: 'Tourists', interests: [], goals: [], painPoints: [] }],
+  }
+  const prompt = brandPrompt(
+    { name: 'Harbour', workspaceId: 'private', createdBy: 'private', website: 'private' },
+    'Local',
+  )
+  assert.match(prompt, /Harbour/)
+  assert.doesNotMatch(prompt, /private/)
+  assert.deepEqual(parseReport(JSON.stringify(report)).audiences[0].countries, [])
+  for (const raw of [
+    'invalid',
+    JSON.stringify({ ...report, status: 'active' }),
+    JSON.stringify({ ...report, hashtags: [] }),
+  ]) {
+    assert.throws(() => parseReport(raw), /Incomplete AI report/)
+  }
+})

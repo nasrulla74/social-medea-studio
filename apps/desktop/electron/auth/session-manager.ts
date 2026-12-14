@@ -507,6 +507,7 @@ function validateBusinessRequest(
       `${nested}/${id}`,
     ],
     POST: [
+      '/brand-studio/analyze',
       '/ai-connections',
       '/ai-agents',
       '/ai-connections/models',
@@ -614,7 +615,7 @@ function authenticatedRequest(input: DesktopBusinessRequest, vault:boolean): Pro
           credentials: 'omit',
           redirect: 'error',
           cache: 'no-store',
-          signal: AbortSignal.timeout(input.path === '/workflows' ? 180000 : input.path.startsWith('/ai-connections/') ? 50000 : 15000),
+          signal: AbortSignal.timeout(['/workflows', '/brand-studio/analyze'].includes(input.path) ? 180000 : input.path.startsWith('/ai-connections/') ? 50000 : 15000),
           ...(input.method !== 'GET'
             ? { body: JSON.stringify(input.body ?? {}) }
             : {}),

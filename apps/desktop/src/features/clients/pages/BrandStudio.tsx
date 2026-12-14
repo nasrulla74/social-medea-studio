@@ -1,3 +1,6 @@
+import { BrandIntelligence } from '../components/brands/BrandIntelligence'
+import type { BrandRequest } from '../schemas/brand.schema'
+import { Sparkles } from 'lucide-react'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Archive, ArchiveRestore, Copy, Plus, RefreshCw, Share2, X, Pencil } from 'lucide-react'
@@ -59,7 +62,13 @@ function Studio({ workspace, role }: { workspace: string; role: string }) {
   const [selected, setSelected] = useState('')
   const [accounts, setAccounts] = useState(false)
   const [message, setMessage] = useState('')
-  const [form, setForm] = useState<{ clientId: string; brand?: Brand; copy?: boolean } | null>(null)
+  const [analysis, setAnalysis] = useState<Brand | null>(null)
+  const [form, setForm] = useState<{
+    clientId: string
+    brand?: Brand
+    copy?: boolean
+    suggestions?: Partial<BrandRequest>
+  } | null>(null)
   const [target, setTarget] = useState<Brand | null>(null)
   const save = useSaveBrand(form?.clientId ?? '')
   const archive = useArchiveBrand(target?.clientId ?? '')
@@ -296,6 +305,12 @@ function Studio({ workspace, role }: { workspace: string; role: string }) {
                     Social accounts
                   </Button>
                 </div>
+                {admin && !current.archivedAt && (
+                  <Button disabled={blocked} className="w-full" onClick={() => setAnalysis(current)}>
+                    <Sparkles />
+                    AI brand intelligence
+                  </Button>
+                )}
                 <BrandDetailsPanel
                   brand={current}
                   disabled={blocked}
@@ -324,10 +339,22 @@ function Studio({ workspace, role }: { workspace: string; role: string }) {
           />
         </section>
       )}
+      {analysis && admin && (
+        <BrandIntelligence
+          workspace={workspace}
+          brand={analysis}
+          close={() => setAnalysis(null)}
+          review={(suggestions) => {
+            setForm({ clientId: analysis.clientId, brand: analysis, suggestions })
+            setAnalysis(null)
+          }}
+        />
+      )}
       {form &&
         (form.clientId ? (
           <BrandFormDialog
             brand={form.brand}
+            suggestions={form.suggestions}
             isOnline={online}
             isPending={save.isPending}
             onClose={() => setForm(null)}

@@ -904,7 +904,7 @@ export class MockClientService implements ClientService {
       },
       audiences: data.audiences ?? existing?.audiences ?? [],
       contentGuidelines: {
-        contentPillars: existing?.contentGuidelines?.contentPillars ?? [],
+        contentPillars: data.contentPillars ?? existing?.contentGuidelines?.contentPillars ?? [],
         preferredTopics: data.preferredTopics ?? existing?.contentGuidelines?.preferredTopics ?? [],
         prohibitedTopics: data.prohibitedTopics ?? existing?.contentGuidelines?.prohibitedTopics ?? [],
         keywords: data.keywords ?? existing?.contentGuidelines?.keywords ?? [],

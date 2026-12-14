@@ -116,6 +116,7 @@ export function BrandDetailsPanel({ brand, disabled, onClose, onEdit }: Props) {
 
         <Field label="Preferred topics">{brand.contentGuidelines?.preferredTopics?.join(', ')}</Field>
         <Field label="Topics to avoid">{brand.contentGuidelines?.prohibitedTopics?.join(', ')}</Field>
+        <Field label="Content pillars">{brand.contentGuidelines?.contentPillars.join(', ')}</Field>
         <Field label="Keywords">{brand.contentGuidelines?.keywords?.join(', ')}</Field>
         <Field label="Hashtags">{brand.contentGuidelines?.hashtags?.join(', ')}</Field>
         <Field label="Languages">{brand.contentGuidelines?.contentLanguages?.join(', ')}</Field>

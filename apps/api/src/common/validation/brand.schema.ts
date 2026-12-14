@@ -57,6 +57,8 @@ const audience = z.strictObject({
 export const brandSchema = z.strictObject({
   preferredTopics: traits.optional(),
   prohibitedTopics: traits.optional(),
+  expectedUpdatedAt: z.iso.datetime().optional(),
+  contentPillars: traits.optional(),
   keywords: traits.optional(),
   hashtags: traits.optional(),
   contentLanguages: traits.optional(),

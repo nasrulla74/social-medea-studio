@@ -17,6 +17,9 @@ import { getWorkspaceId, getUserId } from '../common/context/workspace-context'
 import { lockWritableClient } from '../common/context/client-write'
 import { validate } from '../common/validation/validate'
 import { brandSchema } from '../common/validation/brand.schema'
+import { generateText } from '../ai/models'
+import { unseal } from '../ai/credentials'
+import { generation, brandPrompt, parseReport } from './intelligence'
 import { mapBrand } from './brands.mapper'
 
 const listSchema = z.strictObject({
@@ -37,6 +40,23 @@ export class BrandsService {
     @Inject(ClientsRepository)
     private readonly clients: ClientsRepository
   ) {}
+
+  async analyze(input: unknown) {
+    const {clientId,brandId,connectionId,updatedAt,brief} = validate(generation,input)
+    const workspaceId = getWorkspaceId()
+    const record = await this.database.brand.findFirst({
+      where: {workspaceId, clientId, id:brandId, archivedAt:null, client:{archivedAt:null}},
+    })
+    if (!record || record.updatedAt.toISOString() !== updatedAt)
+      throw new ConflictException('Brand unavailable or changed. Refresh before generating.')
+    const ai = await this.database.aiConnection.findFirst({
+      where:{workspaceId,id:connectionId,active:true},
+    })
+    if (!ai) throw new NotFoundException('Select an active AI connection.')
+    const provider = z.enum(['openai','google','anthropic','openrouter']).parse(ai.provider)
+    const key = unseal(ai.credential,workspaceId+':'+ai.id+':'+provider)
+    return parseReport(await generateText(provider,key,ai.model,brandPrompt(mapBrand(record),brief)))
+  }
 
   async directory() {
     const workspaceId = getWorkspaceId()
@@ -136,6 +156,9 @@ export class BrandsService {
         ? await this.find(clientId, id, tx)
         : null
 
+      if (request.expectedUpdatedAt && record?.updatedAt.toISOString() !== request.expectedUpdatedAt)
+        throw new ConflictException('Brand changed since analysis. Refresh and generate again.')
+
       if (record?.archivedAt) {
         throw new ConflictException({
           code: 'RESOURCE_ARCHIVED',
@@ -201,7 +224,7 @@ export class BrandsService {
       }
 
       const contentGuidelines = {
-        contentPillars: guidelines?.contentPillars ?? [],
+        contentPillars: request.contentPillars ?? guidelines?.contentPillars ?? [],
         preferredTopics: request.preferredTopics ?? guidelines?.preferredTopics ?? [],
         prohibitedTopics: request.prohibitedTopics ?? guidelines?.prohibitedTopics ?? [],
         keywords: request.keywords ?? guidelines?.keywords ?? [],

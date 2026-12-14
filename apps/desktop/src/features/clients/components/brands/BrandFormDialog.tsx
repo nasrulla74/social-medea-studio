@@ -25,6 +25,7 @@ import { cn } from '@/lib/utils'
 import { brandSchema, type BrandFormInput, type BrandRequest } from '../../schemas/brand.schema'
 
 type Props = {
+  suggestions?: Partial<BrandRequest>
   brand?: Brand
   isPending: boolean
   isOnline: boolean
@@ -50,6 +51,7 @@ function defaults(brand?: Brand): BrandFormInput {
   return {
     preferredTopics: brand?.contentGuidelines?.preferredTopics ?? [],
     prohibitedTopics: brand?.contentGuidelines?.prohibitedTopics ?? [],
+    contentPillars: brand?.contentGuidelines?.contentPillars ?? [],
     keywords: brand?.contentGuidelines?.keywords ?? [],
     hashtags: brand?.contentGuidelines?.hashtags ?? [],
     contentLanguages: brand?.contentGuidelines?.contentLanguages ?? [],
@@ -97,8 +99,8 @@ type TextField =
   | 'voiceGuidelines'
   | 'contentInstructions'
 
-export function BrandFormDialog({ brand, isPending, isOnline, onClose, onSubmit }: Props) {
-  const [tab, setTab] = useState<Tab>('General')
+export function BrandFormDialog({ suggestions, brand, isPending, isOnline, onClose, onSubmit }: Props) {
+  const [tab, setTab] = useState<Tab>(suggestions ? 'Content guidelines' : 'General')
   const [submitError, setSubmitError] = useState('')
 
   const [valuesText, setValuesText] = useState(brand?.values.join(', ') ?? '')
@@ -114,7 +116,7 @@ export function BrandFormDialog({ brand, isPending, isOnline, onClose, onSubmit 
     formState: { errors, isSubmitting },
   } = useForm<BrandFormInput, unknown, BrandRequest>({
     resolver: zodResolver(brandSchema),
-    defaultValues: defaults(brand),
+    defaultValues: { ...defaults(brand), ...suggestions },
   })
 
   const audience = useFieldArray({ control: formControl, name: 'audiences' })
@@ -170,7 +172,9 @@ export function BrandFormDialog({ brand, isPending, isOnline, onClose, onSubmit 
     >
       <DialogContent showCloseButton={!busy} className="gap-3 sm:max-w-[680px]">
         <DialogHeader>
-          <DialogTitle>{brand ? 'Edit brand' : 'Add brand'}</DialogTitle>
+          <DialogTitle>
+            {suggestions ? 'Review AI changes' : brand ? 'Edit brand' : 'Add brand'}
+          </DialogTitle>
           <DialogDescription>Manage brand identity, strategy and content guidelines.</DialogDescription>
         </DialogHeader>
 
@@ -403,6 +407,7 @@ export function BrandFormDialog({ brand, isPending, isOnline, onClose, onSubmit 
                   [
                     ['preferredTopics', 'Preferred topics'],
                     ['prohibitedTopics', 'Topics to avoid'],
+                    ['contentPillars', 'Content pillars'],
                     ['keywords', 'Keywords'],
                     ['hashtags', 'Hashtags'],
                     ['contentLanguages', 'Languages'],
@@ -442,7 +447,13 @@ export function BrandFormDialog({ brand, isPending, isOnline, onClose, onSubmit 
             </Button>
 
             <Button type="submit" disabled={busy || !isOnline}>
-              {busy ? 'Saving...' : brand ? 'Save changes' : 'Create brand'}
+              {busy
+                ? 'Saving...'
+                : suggestions
+                  ? 'Approve and save'
+                  : brand
+                    ? 'Save changes'
+                    : 'Create brand'}
             </Button>
           </DialogFooter>
         </form>

@@ -7,6 +7,20 @@ import { clientService } from '@/features/clients/services'
 vi.mock('@/features/auth/context/auth-context', () => ({
   useAuth: () => ({ workspace: { id: 'test', role: 'owner' } }),
 }))
+vi.mock('@/features/ai/request', () => ({
+  request: async (_workspace: string, method: string) =>
+    method === 'GET'
+      ? [{ id: 'key', active: true, name: 'openai-key', model: 'demo', provider: 'openai' }]
+      : {
+          analysis: 'Brand summary',
+          missing: ['Where?'],
+          contentPillars: ['Fishing'],
+          hashtags: ['#Sea'],
+          voiceGuidelines: 'Friendly',
+          contentInstructions: 'Short',
+          audiences: [],
+        },
+}))
 afterEach(() => {
   vi.restoreAllMocks()
 })
@@ -42,4 +56,19 @@ it('creates a client brand with audience and content preferences across tabs', a
     ),
   )
   await screen.findByText('Harbour test saved.', {}, { timeout: 5000 })
-}, 15000)
+  fireEvent.click(await screen.findByText('AI brand intelligence'))
+  const generate = await screen.findByText('Generate analysis')
+  await waitFor(() => expect(generate).toBeEnabled())
+  fireEvent.click(generate)
+  fireEvent.click(await screen.findByText('Fishing'))
+  fireEvent.click(screen.getByText('Review selected (1)'))
+  expect(save).toHaveBeenCalledTimes(1)
+  expect(await screen.findByLabelText('Content pillars')).toHaveValue('Fishing')
+  fireEvent.click(screen.getByText('Approve and save'))
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+  expect(save.mock.calls[1][1]).toMatchObject({
+    contentPillars: ['Fishing'],
+    hashtags: [],
+    expectedUpdatedAt: expect.any(String),
+  })
+}, 25000)
