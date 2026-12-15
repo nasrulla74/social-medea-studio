@@ -36,6 +36,7 @@ export const draft = copy.extend({
   day: z.iso.date().nullable(),
   assetId: z.uuid().nullable(),
   previous: version.optional(),
+  campaign: version.optional(),
 })
 const include = {
   asset: { select: { id: true, name: true, mime: true, archived: true, thumbnail: true } },
@@ -122,6 +123,7 @@ export class ContentController {
         status: z.enum(['draft', 'review', 'approved']).optional(),
         search: z.string().trim().max(100),
         agenda: z.boolean(),
+        campaignId: z.uuid().optional(),
       }),
       raw,
     )
@@ -129,6 +131,7 @@ export class ContentController {
       workspaceId: getWorkspaceId(),
       brandId: q.brandId,
       status: q.status,
+      campaignId: q.campaignId,
       caption: { contains: q.search, mode: 'insensitive' as const },
       ...(q.agenda ? { day: { not: null } } : {}),
     }
@@ -161,10 +164,33 @@ export class ContentController {
   @Post('save')
   @WorkspacePermission('write')
   async save(@Body() raw: unknown) {
-    const { previous, ...data } = validate(draft, raw)
+    const { previous, campaign, ...data } = validate(draft, raw)
     const workspaceId = getWorkspaceId()
     const b = await this.brand(data.brandId)
     await this.asset(b.id, data.assetId)
+    if (campaign) {
+      if (previous) throw new BadRequestException('Link saved posts from Campaigns.')
+      return this.db.$transaction(async (tx) => {
+        const updated = await tx.campaign.updateMany({
+          where: { workspaceId, ...campaign, brandId: b.id, archived: false },
+          data: { revision: { increment: 1 } },
+        })
+        if (!updated.count)
+          throw new ConflictException('Campaign changed. Refresh before creating a post.')
+        return success(
+          await tx.contentPost.create({
+            data: {
+              ...data,
+              workspaceId,
+              clientId: b.clientId,
+              authorId: getUserId(),
+              campaignId: campaign.id,
+            },
+            include,
+          }),
+        )
+      })
+    }
     if (!previous)
       return success(
         await this.db.contentPost.create({

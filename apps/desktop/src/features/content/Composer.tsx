@@ -8,6 +8,7 @@ import {
   type Platform,
   type PostCopy,
   type ContentPost,
+  type Campaign,
   type PostInput,
   type Asset,
 } from '@social-medea/shared-types'
@@ -18,6 +19,7 @@ import { thumbnail } from '@/features/media/thumbnail'
 type Connection = { id: string; name: string; active: boolean; model: string; provider: string }
 type Brand = { id: string; clientId: string; label: string; updatedAt: string }
 type Props = {
+  campaign?: Campaign
   workspace: string
   admin: boolean
   write: boolean
@@ -39,6 +41,7 @@ export function Composer({
   brands,
   initial,
   defaultBrand,
+  campaign,
   saved,
   lock,
 }: Props) {
@@ -47,13 +50,18 @@ export function Composer({
       ? fields(initial)
       : {
           brandId: defaultBrand,
-          platform: 'Instagram',
-          brief: '',
+          platform: campaign?.platforms[0] ?? 'Instagram',
+          brief: campaign
+            ? [campaign.objective, campaign.audience, campaign.brief]
+                .filter(Boolean)
+                .join('\n')
+                .slice(0, 1500)
+            : '',
           caption: '',
           hashtags: '',
           imagePrompt: '',
           assetId: null,
-          day: null,
+          day: campaign?.start ?? null,
         },
   )
   const [dirty, mark] = useState(false),
@@ -138,7 +146,13 @@ export function Composer({
       const result = await api<ContentPost>(
         op,
         op === 'save'
-          ? { ...p, previous }
+          ? {
+              ...p,
+              previous,
+              ...(!previous && campaign
+                ? { campaign: { id: campaign.id, revision: campaign.revision } }
+                : {}),
+            }
           : op === 'submit'
             ? previous
             : { ...previous, approve, feedback },
@@ -195,7 +209,7 @@ export function Composer({
             Client and brand
             <select
               className={field}
-              disabled={!!initial}
+              disabled={!!initial || !!campaign}
               value={p.brandId}
               onChange={(e) => {
                 if (

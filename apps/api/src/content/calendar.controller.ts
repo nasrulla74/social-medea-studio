@@ -48,7 +48,8 @@ export const schedule = minute.extend({
   repeat: z.enum(['once', 'daily', 'weekly', 'monthly']),
   count: z.int().min(1).max(52),
 })
-const stale = () => new ConflictException('Schedule changed or locked for publishing. Check delivery history and refresh.')
+const stale = () =>
+  new ConflictException('Schedule changed or locked for publishing. Check delivery history and refresh.')
 async function protect<T>(write: () => Promise<T>) {
   try {
     return await write()
@@ -146,6 +147,7 @@ export class CalendarController {
         last: date,
         zone,
         brandId: z.uuid().optional(),
+        campaignId: z.uuid().optional(),
         platform: platform.optional(),
       }),
       raw,
@@ -157,14 +159,20 @@ export class CalendarController {
       this.db.publicationSlot.findMany({
         where: {
           ...scope,
+          post: q.campaignId ? { campaignId: q.campaignId } : undefined,
           startsAt: { gte: new Date(shiftDay(q.first, -1)), lt: new Date(shiftDay(q.last, 2)) },
         },
-        include: { post: { select: details },delivery:{select:{status:true}} },
+        include: { post: { select: details }, delivery: { select: { status: true } } },
         orderBy: { startsAt: 'asc' },
         take: 1501,
       }),
       this.db.contentPost.findMany({
-        where: { ...scope, day: { gte: q.first, lte: q.last }, slots: { none: {} } },
+        where: {
+          ...scope,
+          campaignId: q.campaignId,
+          day: { gte: q.first, lte: q.last },
+          slots: { none: {} },
+        },
         select: details,
         take: 1501,
       }),
@@ -243,7 +251,7 @@ export class CalendarController {
     const { id, revision, ...q } = validate(minute.extend(version.shape), raw)
     const result = await protect(() =>
       this.db.publicationSlot.updateMany({
-        where: { workspaceId: getWorkspaceId(), id, revision, delivery:null },
+        where: { workspaceId: getWorkspaceId(), id, revision, delivery: null },
         data: { ...timing(q), revision: { increment: 1 }, updatedBy: getUserId() },
       }),
     )
@@ -255,7 +263,7 @@ export class CalendarController {
   async cancel(@Body() raw: unknown) {
     const v = validate(version, raw)
     const result = await this.db.publicationSlot.deleteMany({
-      where: { workspaceId: getWorkspaceId(), ...v, delivery:null },
+      where: { workspaceId: getWorkspaceId(), ...v, delivery: null },
     })
     if (!result.count) throw stale()
     return success(result)

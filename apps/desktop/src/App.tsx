@@ -1,3 +1,4 @@
+import { Campaigns } from '@/features/campaigns/Campaigns'
 import { SocialConnections } from '@/features/content/SocialConnections'
 import { ContentStudio } from '@/features/content/ContentStudio'
 import {MediaLibrary} from '@/features/media/MediaLibrary'
@@ -42,6 +43,8 @@ function App() {
         return <ContentStudio />
       case 'social-connections':
         return <SocialConnections />
+      case 'campaigns':
+        return <Campaigns />
       case 'content-calendar':
         return <ContentStudio agenda />
 

@@ -46,6 +46,8 @@ TABLES = [
     "meta_flows",
     "meta_accounts",
     "meta_deliveries",
+    "campaigns",
+    "campaign_expenses",
 ]
 
 

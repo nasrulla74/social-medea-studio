@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Planner } from './Planner'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, RefreshCw, CalendarDays } from 'lucide-react'
-import type { ContentPost } from '@social-medea/shared-types'
+import type { ContentPost, CampaignOption } from '@social-medea/shared-types'
 import { useAuth } from '@/features/auth/context/auth-context'
 import { request } from '@/features/ai/request'
 import { clientService } from '@/features/clients/services'
@@ -28,6 +28,12 @@ function Studio({ workspace, role, agenda }: { workspace: string; role: string; 
   const admin = ['owner', 'admin'].includes(role),
     write = admin || role === 'manager'
   const [filters, set] = useState({ search: '', status: '', brandId: '', page: 0 })
+  const [campaignId, campaign] = useState('')
+  const campaigns = useQuery({
+    queryKey: ['campaign-options', workspace],
+    queryFn: () => request<CampaignOption[]>(workspace, 'POST', '/campaigns/options', {}),
+    retry: false,
+  })
   const [opened, open] = useState<ContentPost | null>(null)
   const [serial, bump] = useState(0)
   const [locked, lock] = useState(false)
@@ -39,10 +45,11 @@ function Studio({ workspace, role, agenda }: { workspace: string; role: string; 
     c.brands.filter((b) => !b.archivedAt).map((b) => ({ ...b, label: c.name + ' · ' + b.name })),
   )
   const list = useQuery({
-    queryKey: ['content', workspace, agenda, filters],
+    queryKey: ['content', workspace, agenda, filters, campaignId],
     queryFn: () =>
       request<{ items: ContentPost[]; more: boolean }>(workspace, 'POST', '/content/list', {
         ...filters,
+        campaignId: campaignId || undefined,
         agenda,
         brandId: filters.brandId || undefined,
         status: filters.status || undefined,
@@ -82,6 +89,7 @@ function Studio({ workspace, role, agenda }: { workspace: string; role: string; 
                 void list.refetch()
                 if (agenda) void cache.invalidateQueries({ queryKey: ['calendar', workspace] })
                 void directory.refetch()
+                void campaigns.refetch()
               }}
             >
               <RefreshCw />
@@ -101,7 +109,28 @@ function Studio({ workspace, role, agenda }: { workspace: string; role: string; 
           {(directory.error ?? list.error)?.message}
         </p>
       )}
-      {agenda && <Planner {...{ workspace, admin, brands, locked, select, opened }} />}
+      {Array.isArray(campaigns.data) && campaigns.data.length > 0 && (
+        <label className="flex items-center gap-2 text-xs">
+          Campaign
+          <select
+            className={input}
+            value={campaignId}
+            onChange={(e) => {
+              campaign(e.target.value)
+              change({ brandId: '' })
+            }}
+          >
+            <option value="">All campaigns</option>
+            {campaigns.data.map((c) => (
+              <option key={c.id} value={c.id}>
+                {brands.find((b) => b.id === c.brandId)?.label} · {c.name}
+                {c.archived ? ' (archived)' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {agenda && <Planner {...{ workspace, admin, brands, locked, select, opened, campaignId }} />}
       {agenda && <h2 className="text-sm font-semibold">Editorial agenda · Original planned dates</h2>}
       <div
         id="post-editor"

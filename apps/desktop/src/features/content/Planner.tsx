@@ -20,6 +20,7 @@ const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 const zones = Array.from(new Set(['UTC', deviceZone, ...(intl.supportedValuesOf?.('timeZone') ?? [])]))
 const minute = (iso: string, zone: string) => localMinute(new Date(iso), zone)
 type Props = {
+  campaignId?: string
   workspace: string
   admin: boolean
   locked: boolean
@@ -27,7 +28,7 @@ type Props = {
   opened: ContentPost | null
   select: (post: ContentPost) => void
 }
-export function Planner({ workspace, admin, locked, brands, opened, select }: Props) {
+export function Planner({ workspace, admin, locked, brands, opened, select, campaignId }: Props) {
   const cache = useQueryClient()
   const key = 'calendar-zone-' + workspace
   const [zone, setZone] = useState(() => {
@@ -55,7 +56,14 @@ export function Planner({ workspace, admin, locked, brands, opened, select }: Pr
   const days = dates(day, view)
   const first = days[0],
     last = days[days.length - 1]
-  const input = { first, last, zone, brandId: brandId || undefined, platform: platform || undefined }
+  const input = {
+    first,
+    last,
+    zone,
+    campaignId: campaignId || undefined,
+    brandId: brandId || undefined,
+    platform: platform || undefined,
+  }
   const query = useQuery({
     queryKey: ['calendar', workspace, input],
     queryFn: () => request<CalendarEntry[]>(workspace, 'POST', '/calendar/range', input),

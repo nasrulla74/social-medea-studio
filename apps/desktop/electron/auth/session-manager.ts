@@ -508,6 +508,7 @@ function validateBusinessRequest(
       `${nested}/${id}`,
     ],
     POST: [
+      '/campaigns/(?:options|list|detail|save|archive|candidates|change)',
       '/meta/(?:start|pages|link|list|disconnect|enqueue|action)',
       '/calendar/(?:range|schedule|move|cancel|post)',
       '/content/(?:list|save|submit|review|generate|image)',

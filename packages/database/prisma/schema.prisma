@@ -222,6 +222,7 @@ enum BrandStatus {
 }
 
 model Brand {
+  campaigns Campaign[]
   mediaAssets MediaAsset[]
   posts ContentPost[]
   id                String      @id @default(uuid())
@@ -744,6 +745,9 @@ model MediaEvent {
 }
 
 model ContentPost {
+  campaignId String?
+  campaign Campaign? @relation(fields:[workspaceId,brandId,campaignId],references:[workspaceId,brandId,id],onDelete:Restrict,onUpdate:NoAction)
+  @@index([workspaceId,campaignId])
   slots PublicationSlot[]
   @@unique([workspaceId,brandId,id])
   id String @id @default(uuid())
@@ -844,4 +848,47 @@ model MetaDelivery {
   @@index([workspaceId,createdAt])
   @@index([status,due])
   @@map("meta_deliveries")
+}
+
+model Campaign {
+  id String @id @default(uuid())
+  workspaceId String
+  brandId String
+  clientId String
+  brand Brand @relation(fields:[workspaceId,clientId,brandId],references:[workspaceId,clientId,id],onDelete:Restrict)
+  name String
+  objective String
+  audience String
+  brief String
+  platforms String[]
+  start String
+  end String
+  status String
+  budget Int
+  currency String
+  metric String
+  target Int
+  actual Int
+  revision Int @default(1)
+  archived Boolean @default(false)
+  updatedAt DateTime @updatedAt
+  posts ContentPost[]
+  expenses CampaignExpense[]
+  @@unique([workspaceId,brandId,id])
+  @@index([workspaceId,archived,start])
+  @@map("campaigns")
+}
+
+model CampaignExpense {
+  id String @id @default(uuid())
+  campaignId String
+  campaign Campaign @relation(fields:[campaignId],references:[id],onDelete:Restrict)
+  day String
+  label String
+  amount Int
+  voided Boolean @default(false)
+  userId String
+  createdAt DateTime @default(now())
+  @@index([campaignId,day])
+  @@map("campaign_expenses")
 }
