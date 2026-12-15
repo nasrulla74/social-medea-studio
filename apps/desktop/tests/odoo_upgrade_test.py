@@ -76,6 +76,47 @@ class UpgradeTest(unittest.TestCase):
                 worker.upgrade({"id":"source","resultId":"result","source":"19.0","target":"20.0"},Path(tmp))
             worker.provision.assert_not_called()
 
+    def test_official_design_themes_only_for_18_to_19(self):
+        themes = {"theme_common", "theme_anelusia", "theme_odoo_experts"}
+        covered = {"base", "web", "website"}
+        installed = covered | themes
+        missing = worker.missing_coverage
+        self.assertEqual(missing("18.0", "19.0", installed, covered, installed, installed), [])
+        self.assertEqual(missing("19.0", "20.0", installed, covered, installed, installed),
+                         sorted(themes))
+        for image in ("old", "new"):
+            partial = installed - {"theme_anelusia"}
+            self.assertEqual(missing("18.0", "19.0", installed, covered,
+                                     partial if image == "old" else installed,
+                                     partial if image == "new" else installed), ["theme_anelusia"])
+        unknown = installed | {"theme_custom", "account"}
+        self.assertEqual(missing("18.0", "19.0", unknown, covered, unknown, unknown),
+                         ["account", "theme_custom"])
+        self.assertIn("theme_common", missing("18.0", "19.0", installed,
+                                              covered - {"website"}, installed, installed))
+
+    def test_upgrade_retains_themes_in_new_instance(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
+            for name in ("upgrade_archive","engine","pull","core_modules","docker","restore_database",
+                         "verify_files","upgrade_query","migration_db","identity_check","migrate_copy","provision"):
+                stack.enter_context(patch.object(worker, name))
+            core = {"base", "web", "website"}
+            installed = core | {"theme_common", "theme_anelusia", "theme_odoo_experts"}
+            worker.engine.return_value = (Path(tmp), core)
+            worker.core_modules.return_value = installed
+            worker.identity_check.return_value = "same"
+            def records(version, modules):
+                return "\n".join(f"{m}|installed|{version}.1" for m in modules)
+            req = {"id":"source","resultId":None,"source":"18.0","target":"19.0"}
+            worker.upgrade_query.side_effect = [records("18.0", installed), records("19.0", core)]
+            with self.assertRaisesRegex(worker.Failure, "modules missing"):
+                worker.upgrade(req, Path(tmp))
+            worker.provision.assert_not_called()
+            worker.upgrade_query.side_effect = [records("18.0", installed), records("19.0", installed)]
+            worker.upgrade(req, Path(tmp))
+            worker.provision.assert_called_once()
+            self.assertEqual(worker.provision.call_args.args[2], "19.0")
+
     def test_uncovered_module_never_starts_migration(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
             for name in ("upgrade_archive","engine","pull","core_modules","docker","restore_database",

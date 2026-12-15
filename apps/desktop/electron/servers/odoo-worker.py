@@ -808,6 +808,21 @@ def core_modules(image):
     return modules
 
 
+# Odoo ships these separately maintained design-themes in its official images.
+# Their 18/19 models only extend abstract theme.utils. They still run through
+# Odoo's module update and must pass the installed-version check after migration.
+DESIGN_THEMES_18_19 = frozenset({"theme_common", "theme_anelusia", "theme_odoo_experts"})
+
+
+def missing_coverage(source, target, installed, covered, old_modules, new_modules):
+    missing = installed - covered
+    if (source, target) == ("18.0", "19.0") and "website" in installed and "website" in covered:
+        eligible = DESIGN_THEMES_18_19.intersection(old_modules, new_modules)
+        if "theme_common" in installed and "theme_common" in eligible:
+            missing = missing - eligible
+    return sorted(missing)
+
+
 def upgrade_query(db, sql):
     return capture("exec", db, "psql", "-X", "-U", "odoo", "-d", "odoo", "-Atc", sql)
 
@@ -932,7 +947,7 @@ def upgrade(req, stage):
             companies = identity_check(db)
             require(companies, "Missing source company records.")
             if not external:
-                missing = sorted(before - done)
+                missing = missing_coverage(source, target, before, done, old_modules, new_modules)
                 require(not missing, "OpenUpgrade coverage missing for: " + ", ".join(missing)[:150])
                 migrate_copy(stage, db, network, image, password, root, target)
                 after = validate_modules(db, new_modules, target)
