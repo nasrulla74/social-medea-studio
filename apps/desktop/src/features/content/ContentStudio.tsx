@@ -69,7 +69,7 @@ function Studio({ workspace, role, agenda }: { workspace: string; role: string; 
         title={agenda ? 'Content Calendar' : 'AI Content Studio'}
         description={
           agenda
-            ? 'Planned dates across brands · No automatic publishing'
+            ? 'Planning and opt-in Meta delivery · Review each occurrence'
             : 'Create brand posts, compare variations and review copy before approval.'
         }
         actions={

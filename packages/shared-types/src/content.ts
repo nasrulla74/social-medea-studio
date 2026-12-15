@@ -32,6 +32,7 @@ export const postText = (p: Pick<PostCopy, 'caption' | 'hashtags'>) =>
   [p.caption.trim(), p.hashtags.trim()].filter(Boolean).join('\n\n')
 
 export interface CalendarEntry {
+  delivery?: {status:string} | null
   id: string
   postId: string
   revision: number
@@ -65,6 +66,7 @@ export function localMinute(date: Date, zone: string) {
   return get('year') + '-' + get('month') + '-' + get('day') + 'T' + get('hour') + ':' + get('minute')
 }
 export function queueState(entry: CalendarEntry, now: number) {
+  if (entry.delivery) return entry.delivery.status
   if (!entry.startsAt) return 'Planned'
   if (entry.blocked) return 'Blocked'
   if (entry.status !== 'approved')

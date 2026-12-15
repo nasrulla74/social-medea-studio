@@ -43,6 +43,9 @@ TABLES = [
     "media_events",
     "content_posts",
     "publication_slots",
+    "meta_flows",
+    "meta_accounts",
+    "meta_deliveries",
 ]
 
 
@@ -294,6 +297,8 @@ COMMIT;""")
         )
         previous["phase"] = "ready"
         write(record, json.dumps(previous))
+    if not (HOME / "meta.env").exists():
+        write(HOME / "meta.env", "# Optional Meta publishing configuration\n")
     write(HOME / "compose.yaml", Path("compose.yaml").read_text())
     write(HOME / ".env", f"API_IMAGE={image}\nDB_NETWORK={network}\nAPI_DOMAIN={domain}\n")
     command("docker", "compose", "up", "-d", "--wait", "--wait-timeout", "150", cwd=HOME)

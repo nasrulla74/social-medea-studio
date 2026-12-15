@@ -3,6 +3,7 @@ import {
   Users,
   Palette,
   Images,
+  Share2,
   PenLine,
   Bot,
   CalendarDays,
@@ -65,6 +66,12 @@ export const navigationItems = [
     label: 'Content Calendar',
     icon: CalendarDays,
     description: 'Plan and schedule social media content',
+  },
+  {
+    id: 'social-connections',
+    label: 'Social Connections',
+    icon: Share2,
+    description: 'Connect Meta accounts and monitor publishing',
   },
   {
     id: 'campaigns',

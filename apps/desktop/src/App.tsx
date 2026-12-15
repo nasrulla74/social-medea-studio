@@ -1,3 +1,4 @@
+import { SocialConnections } from '@/features/content/SocialConnections'
 import { ContentStudio } from '@/features/content/ContentStudio'
 import {MediaLibrary} from '@/features/media/MediaLibrary'
 import { WorkflowsPage } from '@/features/workflows/WorkflowsPage'
@@ -39,6 +40,8 @@ function App() {
 
       case 'content-studio':
         return <ContentStudio />
+      case 'social-connections':
+        return <SocialConnections />
       case 'content-calendar':
         return <ContentStudio agenda />
 

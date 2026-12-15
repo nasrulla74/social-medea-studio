@@ -1,3 +1,4 @@
+import { Publish } from './SocialConnections'
 import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Sparkles, Copy, ImagePlus, Check } from 'lucide-react'
@@ -184,6 +185,7 @@ export function Composer({
           Copy
         </Button>
       </div>
+      {admin && initial?.status === 'approved' && <Publish workspace={workspace} post={initial} />}
       {initial?.feedback && (
         <p className="rounded bg-muted p-2 whitespace-pre-wrap">Reviewer · {initial.feedback}</p>
       )}

@@ -773,6 +773,7 @@ model ContentPost {
 }
 
 model PublicationSlot {
+  delivery MetaDelivery?
   id String @id @default(uuid())
   workspaceId String
   brandId String
@@ -790,4 +791,57 @@ model PublicationSlot {
   @@index([workspaceId,startsAt])
   @@index([postId])
   @@map("publication_slots")
+}
+
+model MetaFlow {
+  id String @id
+  workspaceId String
+  userId String
+  expiresAt DateTime
+  consumed Boolean @default(false)
+  pairing String?
+  credential String?
+  @@index([expiresAt])
+  @@map("meta_flows")
+}
+
+model MetaAccount {
+  id String @id @default(uuid())
+  workspaceId String
+  brandId String
+  platform String
+  target String
+  name String
+  credential String?
+  expiresAt DateTime
+  updatedAt DateTime @updatedAt
+  @@unique([workspaceId,brandId,platform])
+  @@unique([workspaceId,platform,target])
+  @@map("meta_accounts")
+}
+
+model MetaDelivery {
+  id String @id @default(uuid())
+  workspaceId String
+  authorId String
+  brandId String
+  platform String
+  target String
+  name String
+  postId String
+  postRevision Int
+  caption String
+  slotId String? @unique
+  slot PublicationSlot? @relation(fields:[slotId],references:[id],onDelete:Restrict)
+  dedup String? @unique
+  status String @default("pending")
+  attempts Int @default(0)
+  due DateTime
+  message String @default("")
+  remoteId String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([workspaceId,createdAt])
+  @@index([status,due])
+  @@map("meta_deliveries")
 }

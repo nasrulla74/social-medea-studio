@@ -1,3 +1,5 @@
+import { MetaController, CallbackController } from './meta/meta.controller'
+import { MetaWorker } from './meta/worker'
 import { CalendarController } from './content/calendar.controller'
 import { ContentController } from './content/content.controller'
 import { MediaController } from './media/media.controller'
@@ -29,6 +31,7 @@ import { AiModule } from './ai/ai.module'
     ServicesModule,
     SubscriptionsModule,
   ],
-  controllers: [CalendarController, ContentController, MediaController, WorkflowsController, HealthController, ServerVaultController],
+  providers: [MetaWorker],
+  controllers: [CallbackController, MetaController, CalendarController, ContentController, MediaController, WorkflowsController, HealthController, ServerVaultController],
 })
 export class AppModule {}

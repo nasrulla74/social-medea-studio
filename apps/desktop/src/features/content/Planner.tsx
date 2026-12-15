@@ -84,7 +84,7 @@ export function Planner({ workspace, admin, locked, brands, opened, select }: Pr
   function card(e: CalendarEntry, full = false) {
     const s = queueState(e, now)
     const color =
-      s === 'Overdue' || s === 'Blocked'
+      s === 'Overdue' || s === 'Blocked' || s === 'failed' || s === 'unknown'
         ? 'border-red-500 bg-red-500/10'
         : s === 'Planned'
           ? 'border-muted-foreground bg-muted'
@@ -225,7 +225,18 @@ export function Planner({ workspace, admin, locked, brands, opened, select }: Pr
             onChange={(e) => status(e.target.value)}
           >
             <option value="">All states</option>
-            {['Awaiting approval', 'Overdue', 'Queued', 'Due', 'Blocked'].map((s) => (
+            {[
+              'Awaiting approval',
+              'Overdue',
+              'Queued',
+              'Due',
+              'Blocked',
+              'pending',
+              'sending',
+              'published',
+              'failed',
+              'unknown',
+            ].map((s) => (
               <option key={s}>{s}</option>
             ))}
           </select>

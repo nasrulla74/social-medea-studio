@@ -4,9 +4,10 @@ services:
     image: ${API_IMAGE:?}
     restart: unless-stopped
     init: true
-    env_file: runtime.env
+    env_file: [runtime.env, meta.env]
     environment:
       NODE_ENV: production
+      META_REDIRECT_URI: https://${API_DOMAIN:?}/api/v1/meta/callback
       HOST: 127.0.0.1
       PORT: 3001
       ENABLE_DEVELOPMENT_API: "false"

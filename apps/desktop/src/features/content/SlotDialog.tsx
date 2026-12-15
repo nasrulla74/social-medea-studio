@@ -1,3 +1,4 @@
+import { Publish } from './SocialConnections'
 import { useState } from 'react'
 import {
   localMinute,
@@ -114,8 +115,27 @@ export function SlotDialog({
             {zone}).
           </p>
         )}
+        {entry?.delivery && (
+          <p>
+            Meta delivery · {entry.delivery.status}. See Social Connections for history and controls.
+          </p>
+        )}
+        {admin &&
+          slot?.startsAt &&
+          !entry?.delivery &&
+          !busy &&
+          localMinute(new Date(slot.startsAt), zone) === date + 'T' + time &&
+          slot.deadline &&
+          Date.parse(slot.startsAt) - Date.parse(slot.deadline) === lead * 3600000 && (
+            <Publish
+              workspace={workspace}
+              post={post}
+              slot={slot}
+              done={() => saved('Automatic delivery enabled for this occurrence.')}
+            />
+          )}
         {entry?.blocked && <p className="text-destructive">{entry.blocked}</p>}
-        {admin && (
+        {admin && !entry?.delivery && (
           <fieldset className="space-y-3" disabled={busy}>
             <div className="grid grid-cols-2 gap-3">
               <label>
@@ -192,8 +212,8 @@ export function SlotDialog({
               </>
             )}
             <p className="text-muted-foreground">
-              All occurrences share the same post and approval. Unapproved posts remain on hold. No
-              automatic publishing.
+              All occurrences share the same post and approval. Unapproved posts remain on hold. Enable
+              Meta publishing separately on each approved occurrence.
             </p>
           </fieldset>
         )}
@@ -206,12 +226,12 @@ export function SlotDialog({
           <Button variant="outline" size="sm" disabled={busy} onClick={openPost}>
             Open post
           </Button>
-          {admin && slot && (
+          {admin && slot && !entry?.delivery && (
             <Button variant="destructive" size="sm" disabled={busy} onClick={() => void save(true)}>
               Cancel occurrence
             </Button>
           )}
-          {admin && (
+          {admin && !entry?.delivery && (
             <Button
               size="sm"
               className="ml-auto"

@@ -508,6 +508,7 @@ function validateBusinessRequest(
       `${nested}/${id}`,
     ],
     POST: [
+      '/meta/(?:start|pages|link|list|disconnect|enqueue|action)',
       '/calendar/(?:range|schedule|move|cancel|post)',
       '/content/(?:list|save|submit|review|generate|image)',
       '/media/(?:configure|test|list|prepare|finish|access|history|edit)',
@@ -565,6 +566,18 @@ export function businessRequest(
     return transfer(input,r=>authenticatedRequest(r,false),()=>revision===sessionRevision && selectedWorkspaceId===input.workspaceId)
   }
   if(/^\/media\/(prepare|finish|access)(?:\?|$)/.test(input?.path)) throw Error('Use media transfer.')
+  if (input?.path === '/meta/start') {
+    return authenticatedRequest(input,false).then(async response => {
+      if (response.status >= 300) return response
+      const url = new URL((response.body as {data:string}).data)
+      if (url.origin !== 'https://www.facebook.com' || url.username || url.password ||
+          !/^\/v\d{2}\.0\/dialog\/oauth$/.test(url.pathname) ||
+          url.searchParams.get('redirect_uri') !== (await requireServerURL()) + '/meta/callback')
+        throw Error('Check Meta redirect URI and API settings.')
+      await (await import('electron')).shell.openExternal(url.href)
+      return {status:200,body:{success:true,data:true}}
+    })
+  }
   return authenticatedRequest(input,false)
 }
 

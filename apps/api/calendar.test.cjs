@@ -59,7 +59,7 @@ test('moves and cancellations check authenticated workspace and expected revisio
   const workspaceId = randomUUID(),
     version = { id: q.id, revision: 1 }
   const check = async ({ where }) => {
-    assert.deepEqual(where, { ...version, workspaceId })
+    assert.deepEqual(where, { ...version, workspaceId, delivery:null })
     return { count: 0 }
   }
   const controller = new CalendarController({
