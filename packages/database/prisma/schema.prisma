@@ -120,6 +120,7 @@ enum ClientType {
 }
 
 model Client {
+  invoices BillingInvoice[]
   id                 String       @id @default(uuid())
   workspaceId        String
   code               String
@@ -682,6 +683,7 @@ model AccountingWorkflow {
 }
 
 model WorkflowRun {
+  billingId String? @unique
   id String @id @default(uuid())
   workspaceId String
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -921,4 +923,39 @@ model DailyMetric {
   @@index([workspaceId,day])
   @@index([campaignId])
   @@map("daily_metrics")
+}
+
+model BillingInvoice {
+  id String @id @default(uuid())
+  workspaceId String
+  clientId String
+  client Client @relation(fields:[workspaceId,clientId],references:[workspaceId,id],onDelete:Restrict)
+  customer String
+  reference String
+  source String
+  label String
+  issued String
+  due String
+  currency String
+  amount Int
+  paid Int @default(0)
+  createdBy String
+  createdAt DateTime @default(now())
+  payments BillingPayment[]
+  @@unique([workspaceId,reference])
+  @@unique([workspaceId,source])
+  @@map("billing_invoices")
+}
+
+model BillingPayment {
+  id String @id @default(uuid())
+  invoiceId String
+  invoice BillingInvoice @relation(fields:[invoiceId],references:[id],onDelete:Restrict)
+  day String
+  amount Int
+  receipt String
+  createdBy String
+  createdAt DateTime @default(now())
+  @@unique([invoiceId,receipt])
+  @@map("billing_payments")
 }

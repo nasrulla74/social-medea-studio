@@ -25,7 +25,7 @@ const actions = z.discriminatedUnion('op', [
   s.identity.extend({ op: z.literal('archive'), archived: z.boolean() }),
   z.strictObject({ op: z.literal('history'), id: z.uuid() }),
   s.extract.extend({ op: z.literal('extract') }),
-  s.posting.extend({ op: z.literal('post') }),
+  s.posting.extend({ billingId: z.uuid().optional(), op: z.literal('post') }),
 ])
 function workflow(row: { config: unknown; id: string; revision: number; archived: boolean }) {
   const { companyName, journalName, accountName, partnerName, ...config } = s.snapshot.parse(row.config)
@@ -277,6 +277,21 @@ export class WorkflowsController {
       return { id: a.id }
     }
     ensure(a.op === 'post' && saved, 'Missing workflow.')
+    if (a.billingId) {
+      const invoice = await db.billingInvoice.findFirst({ where: { workspaceId, id: a.billingId } })
+      ensure(
+        invoice &&
+          config.kind === 'out_invoice' &&
+          invoice.customer === a.partner &&
+          invoice.reference === a.reference &&
+          invoice.amount / 100 === a.total &&
+          invoice.currency === a.currency &&
+          invoice.issued === a.date &&
+          invoice.due === a.due &&
+          !a.payment,
+        'Check invoice and customer before posting.',
+      )
+    }
     ensure(!config.outputFormat || a.lines, 'Update the desktop to post formatted product lines.')
     const scope = JSON.stringify([profile.origin, profile.database, config.company])
     ensure(
@@ -308,6 +323,7 @@ export class WorkflowsController {
         workspaceId,
         userId,
         workflowId: saved.id,
+        billingId: a.billingId,
         fingerprint: fingerprintFor(partner.id ?? partner.name.toLowerCase()),
         reference: a.reference,
         stage,

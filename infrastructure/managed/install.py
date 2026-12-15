@@ -49,6 +49,8 @@ TABLES = [
     "campaigns",
     "campaign_expenses",
     "daily_metrics",
+    "billing_invoices",
+    "billing_payments",
 ]
 
 
