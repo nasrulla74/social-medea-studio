@@ -1,3 +1,4 @@
+import { CalendarController } from './content/calendar.controller'
 import { ContentController } from './content/content.controller'
 import { MediaController } from './media/media.controller'
 import { WorkflowsController } from './workflows/workflows.controller'
@@ -28,6 +29,6 @@ import { AiModule } from './ai/ai.module'
     ServicesModule,
     SubscriptionsModule,
   ],
-  controllers: [ContentController, MediaController, WorkflowsController, HealthController, ServerVaultController],
+  controllers: [CalendarController, ContentController, MediaController, WorkflowsController, HealthController, ServerVaultController],
 })
 export class AppModule {}

@@ -30,3 +30,44 @@ export interface ContentPost extends PostInput {
 }
 export const postText = (p: Pick<PostCopy, 'caption' | 'hashtags'>) =>
   [p.caption.trim(), p.hashtags.trim()].filter(Boolean).join('\n\n')
+
+export interface CalendarEntry {
+  id: string
+  postId: string
+  revision: number
+  brandId: string
+  caption: string
+  platform: Platform
+  status: ContentPost['status']
+  day: string
+  startsAt: string | null
+  zone: string | null
+  deadline: string | null
+  series: string | null
+  blocked: string | null
+}
+export function shiftDay(day: string, count: number) {
+  const d = new Date(day + 'T00:00Z')
+  d.setUTCDate(d.getUTCDate() + count)
+  return d.toISOString().slice(0, 10)
+}
+export function localMinute(date: Date, zone: string) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: zone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date)
+  const get = (name: string) => parts.find((p) => p.type === name)?.value
+  return get('year') + '-' + get('month') + '-' + get('day') + 'T' + get('hour') + ':' + get('minute')
+}
+export function queueState(entry: CalendarEntry, now: number) {
+  if (!entry.startsAt) return 'Planned'
+  if (entry.blocked) return 'Blocked'
+  if (entry.status !== 'approved')
+    return entry.deadline && Date.parse(entry.deadline) <= now ? 'Overdue' : 'Awaiting approval'
+  return Date.parse(entry.startsAt) <= now ? 'Due' : 'Queued'
+}

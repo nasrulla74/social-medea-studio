@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { Planner } from './Planner'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, RefreshCw, CalendarDays } from 'lucide-react'
 import type { ContentPost } from '@social-medea/shared-types'
 import { useAuth } from '@/features/auth/context/auth-context'
@@ -23,6 +24,7 @@ export function ContentStudio({ agenda = false }: { agenda?: boolean }) {
 }
 const input = 'h-8 rounded-md border bg-background px-2 min-w-0'
 function Studio({ workspace, role, agenda }: { workspace: string; role: string; agenda: boolean }) {
+  const cache = useQueryClient()
   const admin = ['owner', 'admin'].includes(role),
     write = admin || role === 'manager'
   const [filters, set] = useState({ search: '', status: '', brandId: '', page: 0 })
@@ -78,6 +80,7 @@ function Studio({ workspace, role, agenda }: { workspace: string; role: string; 
               title="Refresh posts and brands"
               onClick={() => {
                 void list.refetch()
+                if (agenda) void cache.invalidateQueries({ queryKey: ['calendar', workspace] })
                 void directory.refetch()
               }}
             >
@@ -98,7 +101,12 @@ function Studio({ workspace, role, agenda }: { workspace: string; role: string; 
           {(directory.error ?? list.error)?.message}
         </p>
       )}
-      <div className="grid items-start gap-4 text-xs lg:grid-cols-[minmax(300px,2fr)_minmax(390px,3fr)]">
+      {agenda && <Planner {...{ workspace, admin, brands, locked, select, opened }} />}
+      {agenda && <h2 className="text-sm font-semibold">Editorial agenda · Original planned dates</h2>}
+      <div
+        id="post-editor"
+        className="grid items-start gap-4 text-xs lg:grid-cols-[minmax(300px,2fr)_minmax(390px,3fr)]"
+      >
         <section className="rounded-lg border overflow-hidden">
           <div className="grid grid-cols-2 gap-2 p-3 bg-muted/30">
             <input
@@ -218,6 +226,7 @@ function Studio({ workspace, role, agenda }: { workspace: string; role: string; 
             saved={(p) => {
               open(p)
               void list.refetch()
+              if (agenda) void cache.invalidateQueries({ queryKey: ['calendar', workspace] })
             }}
           />
         ) : (

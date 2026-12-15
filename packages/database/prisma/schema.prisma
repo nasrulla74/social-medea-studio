@@ -744,6 +744,8 @@ model MediaEvent {
 }
 
 model ContentPost {
+  slots PublicationSlot[]
+  @@unique([workspaceId,brandId,id])
   id String @id @default(uuid())
   workspaceId String
   clientId String
@@ -768,4 +770,24 @@ model ContentPost {
   @@index([workspaceId,brandId,updatedAt])
   @@index([workspaceId,day])
   @@map("content_posts")
+}
+
+model PublicationSlot {
+  id String @id @default(uuid())
+  workspaceId String
+  brandId String
+  postId String
+  post ContentPost @relation(fields:[workspaceId,brandId,postId],references:[workspaceId,brandId,id],onDelete:Cascade)
+  platform String
+  startsAt DateTime
+  zone String
+  deadline DateTime
+  series String
+  revision Int @default(1)
+  updatedBy String
+  updatedAt DateTime @updatedAt
+  @@unique([workspaceId,brandId,platform,startsAt])
+  @@index([workspaceId,startsAt])
+  @@index([postId])
+  @@map("publication_slots")
 }
