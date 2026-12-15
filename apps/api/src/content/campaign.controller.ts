@@ -132,6 +132,7 @@ export class CampaignController {
     const row = await this.db.campaign.findFirst({
       where: { id, workspaceId: getWorkspaceId() },
       include: {
+        _count: { select: { metrics: { where: { revenue: { not: null } } } } },
         posts: { select: postFields, orderBy: [{ day: 'asc' }, { id: 'asc' }] },
         expenses: {
           select: { id: true, label: true, day: true, amount: true, voided: true },
@@ -165,7 +166,10 @@ export class CampaignController {
         workspaceId,
         brandId: data.brandId,
         archived: false,
-        OR: [{ currency: data.currency }, { expenses: { none: {} } }],
+        OR: [
+          { currency: data.currency },
+          { expenses: { none: {} }, metrics: { none: { revenue: { not: null } } } },
+        ],
       },
       data: { ...data, ...increment },
     })

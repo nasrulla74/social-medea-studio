@@ -170,7 +170,7 @@ export function CampaignForm({ workspace, brands, source: c, duplicate, cancel, 
             pattern="[a-zA-Z]{3}"
             name="currency"
             defaultValue={c?.currency ?? 'MVR'}
-            readOnly={!!editing && !!c.expenses.length}
+            readOnly={!!editing && (!!c.expenses.length || !!c._count?.metrics)}
           />
         </label>
         <label className="col-span-2">

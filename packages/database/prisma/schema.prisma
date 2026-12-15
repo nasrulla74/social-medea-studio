@@ -222,6 +222,7 @@ enum BrandStatus {
 }
 
 model Brand {
+  metrics DailyMetric[]
   campaigns Campaign[]
   mediaAssets MediaAsset[]
   posts ContentPost[]
@@ -745,6 +746,7 @@ model MediaEvent {
 }
 
 model ContentPost {
+  @@index([workspaceId,createdAt])
   campaignId String?
   campaign Campaign? @relation(fields:[workspaceId,brandId,campaignId],references:[workspaceId,brandId,id],onDelete:Restrict,onUpdate:NoAction)
   @@index([workspaceId,campaignId])
@@ -825,6 +827,7 @@ model MetaAccount {
 }
 
 model MetaDelivery {
+  @@index([workspaceId,due])
   id String @id @default(uuid())
   workspaceId String
   authorId String
@@ -851,6 +854,7 @@ model MetaDelivery {
 }
 
 model Campaign {
+  metrics DailyMetric[]
   id String @id @default(uuid())
   workspaceId String
   brandId String
@@ -891,4 +895,30 @@ model CampaignExpense {
   createdAt DateTime @default(now())
   @@index([campaignId,day])
   @@map("campaign_expenses")
+}
+
+model DailyMetric {
+  id String @id @default(uuid())
+  workspaceId String
+  brandId String
+  brand Brand @relation(fields:[workspaceId,brandId],references:[workspaceId,id],onDelete:Restrict)
+  campaignId String?
+  campaign Campaign? @relation(fields:[workspaceId,brandId,campaignId],references:[workspaceId,brandId,id],onDelete:Restrict,onUpdate:NoAction)
+  scope String
+  day String
+  platform String
+  impressions Int
+  likes Int
+  comments Int
+  shares Int
+  clicks Int
+  conversions Int
+  revenue Int?
+  revision Int @default(1)
+  updatedBy String
+  updatedAt DateTime @updatedAt
+  @@unique([workspaceId,brandId,day,platform,scope])
+  @@index([workspaceId,day])
+  @@index([campaignId])
+  @@map("daily_metrics")
 }

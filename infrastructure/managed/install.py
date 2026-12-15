@@ -48,6 +48,7 @@ TABLES = [
     "meta_deliveries",
     "campaigns",
     "campaign_expenses",
+    "daily_metrics",
 ]
 
 

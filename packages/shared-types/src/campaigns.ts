@@ -31,6 +31,7 @@ export interface CampaignPost {
   _count: { slots: number }
 }
 export interface CampaignDetail extends Campaign {
+  _count?: { metrics: number }
   expenses: { id: string; day: string; label: string; amount: number; voided: boolean }[]
   posts: CampaignPost[]
 }
