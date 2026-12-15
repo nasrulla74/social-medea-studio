@@ -116,9 +116,15 @@ export const odooRequest = z
       serverId, op: z.literal('upgrade'), id, name,
       source: z.enum(['18.0', '19.0']), target: z.enum(['19.0', '20.0']),
       resultId: id.nullable(),
+      official: z.strictObject({
+        contract: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{2,79}$/),
+        mode: z.enum(['test', 'production']),
+        consent: z.literal(true),
+      }).optional(),
     }),
   ])
   .refine((v) => v.op !== 'upgrade' || (
+    (!v.official || (v.source === '19.0' && v.resultId === null)) &&
     v.resultId !== v.id && v.target === (v.source === '18.0' ? '19.0' : '20.0')
   ), { path: ['target'] })
   .refine((v) => !('confirm' in v) || v.confirm === v.id.slice(0, 8), { path: ['confirm'] })

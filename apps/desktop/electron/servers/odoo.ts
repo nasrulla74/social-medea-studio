@@ -102,7 +102,10 @@ export async function chooseOperation(request: OdooRequest, host: string) {
       request.op === 'create' && request.version,
       request.op === 'upgrade' &&
         ('Odoo ' + request.source + ' → ' + request.target + '\n' +
-          (request.resultId ? 'Verify and import upgraded ZIP ' + request.resultId :
+          (request.official
+            ? 'Send the full sensitive database and contract code to upgrade.odoo.com for a ' +
+              request.official.mode + ' upgrade? Odoo may retain a copy.'
+            : request.resultId ? 'Verify and import upgraded ZIP ' + request.resultId :
             'Download OCA OpenUpgrade from GitHub. Run migration on an isolated copy on this host.') +
           '\nNo extra addons. SQL can execute code. Review email, payments and integrations before use.'),
       request.op === 'domain' &&

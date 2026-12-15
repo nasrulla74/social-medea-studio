@@ -24,3 +24,16 @@ describe('standard Odoo upgrades', () => {
     ]) expect(odooRequest.safeParse({ ...source, ...invalid }).success).toBe(false)
   })
 })
+
+it('requires consent and an exclusive 19 → 20 service request', () => {
+  const official = { contract: 'M123456', mode: 'test', consent: true }
+  const valid = { ...source, source: '19.0', target: '20.0', official }
+  expect(odooRequest.safeParse(valid).success).toBe(true)
+  for (const invalid of [
+    { ...source, official },
+    { ...valid, resultId: source.serverId },
+    ...[{ consent: false }, { contract: '' }, { mode: 'wipe' }, { url: 'other' }].map(
+      change => ({ ...valid, official: { ...official, ...change } }),
+    ),
+  ]) expect(odooRequest.safeParse(invalid).success).toBe(false)
+})

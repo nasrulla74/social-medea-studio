@@ -844,12 +844,13 @@ def validate_modules(db, allowed, expected):
 
 
 @contextlib.contextmanager
-def migration_db(pg, network, password, stage):
+def migration_db(pg, network, password, stage, directory=None):
     # Anonymous PostgreSQL volume belongs only to this --rm container.
     env = stage / "temporary-postgres.env"
     atomic(env, "POSTGRES_PASSWORD=" + secrets.token_hex(32) + "\n")
     cid = capture("run", "-d", "--rm", "--network", network, "--network-alias", "migration-db",
-                  "--env-file", str(env), "--log-opt", "max-size=5m", pg)
+                  "--env-file", str(env), "--log-opt", "max-size=5m",
+                  *(["-v", str(directory) + ":/returned:ro"] if directory else []), pg)
     require(re.fullmatch("[0-9a-f]{64}", cid), "Invalid temporary PostgreSQL identity.")
     try:
         for _ in range(90):
@@ -919,17 +920,92 @@ def migrate_copy(stage, db, network, image, password, root, target):
     (stage / "dump.sql").unlink(missing_ok=True)
 
 
+CLIENT_SHA = "55f2e07f2697aa84399d97b556961f33f72c25127731e08632e4f52f1a204bef"
+CLIENT_ENTRY = """
+import json, sys
+code, mode, contract = json.load(sys.stdin)
+sys.argv = ['upgrade', mode, '--dump', '/exchange/source.dump', '--target', '20.0',
+            '--contract', contract, '--no-restore']
+exec(compile(code, 'upgrade', 'exec'), {'__name__': '__main__', '__file__': 'upgrade'})
+"""
+
+
+def official_result(exchange, files):
+    for path in exchange.rglob("*"):
+        info = path.lstat()
+        require(stat.S_ISDIR(info.st_mode) or (stat.S_ISREG(info.st_mode) and info.st_nlink == 1),
+                "Unsafe Odoo upgrade result.")
+    dumps = [p for p in exchange.iterdir() if p.name != "filestore" and (p / "toc.dat").is_file()]
+    require(len(dumps) == 1, "No complete result from Odoo. Check contract eligibility and request status before retrying.")
+    with (dumps[0] / "toc.dat").open("rb") as toc:
+        require(toc.read(5) == b"PGDMP", "Invalid Odoo upgrade dump.")
+    delta = exchange / "filestore"
+    for path in delta.rglob("*"):
+        if path.is_dir():
+            continue
+        rel = path.relative_to(delta)
+        if rel.parts[0] == "checklist":
+            continue
+        require(re.fullmatch("[0-9a-f]{2}/[0-9a-f]{40}", str(rel)), "Unexpected upgrade attachment.")
+        dest = files / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        path.replace(dest)
+    return dumps[0]
+
+
+def official_upgrade(exchange, files, pg, options):
+    with contextlib.closing(http.client.HTTPSConnection("upgrade.odoo.com", timeout=30)) as conn:
+        conn.request("GET", "/upgrade")
+        response = conn.getresponse()
+        code = response.read(256 * 1024)
+        require(response.status == 200 and hashlib.sha256(code).hexdigest() == CLIENT_SHA,
+                "Cannot verify the Odoo upgrade client. Update Studio before submitting.")
+    recipe = ("FROM " + pg + "\nRUN apt-get update && apt-get install -y --no-install-recommends "
+              "python3 openssh-client rsync ca-certificates && rm -rf /var/lib/apt/lists/*\n")
+    helper = docker("build", "--quiet", "-", data=recipe.encode(), stdout=None, timeout=900,
+                    message="Cannot build Odoo upgrade client. Check Docker build support and disk space.")
+    require(re.fullmatch("sha256:[0-9a-f]{64}", helper), "Cannot verify upgrade client image.")
+    own_tree(exchange, 65534, 65534)
+    name = "studio-official-" + uuid.uuid4().hex
+    try:
+        docker("run", "--rm", "-i", "--name", name, "--user", "65534:65534", "--cap-drop", "ALL",
+               "--security-opt", "no-new-privileges", "--read-only", "--log-driver", "none",
+               "--tmpfs", "/tmp:rw,noexec,nosuid,size=32m", "-e", "HOME=/tmp",
+               "-v", str(exchange) + ":/exchange", "-w", "/exchange", "--entrypoint", "python3",
+               helper, "-I", "-c", CLIENT_ENTRY, timeout=10800,
+               data=json.dumps([code.decode(), options["mode"], options["contract"]]).encode(),
+               message="Odoo upgrade failed. Check contract, outbound HTTPS/SSH and request status before retrying.")
+    except subprocess.TimeoutExpired:
+        docker("stop", name, timeout=45, check=False)
+        raise Failure("Upgrade timed out. Check request status with Odoo before retrying.")
+    return official_result(exchange, files)
+
+
+def export_copy(db, path):
+    with path.open("xb") as out:
+        docker("exec", db, "pg_dump", "-U", "odoo", "-Fc", "--no-owner", "--no-acl", "odoo",
+               stdout=out, timeout=1800, message="Cannot export upgrade database.")
+
+
 def upgrade(req, stage):
     source = req["source"]
     target = UPGRADE_TARGETS.get(source)
     require(target and target == req["target"], "Choose 18 to 19 or 19 to 20.")
     external = req.get("resultId")
     require(not external or external != req["id"], "Select a separate upgraded ZIP.")
-    if not external and target == "20.0":
+    official = req.get("official")
+    if "official" in req:
+        require(source == "19.0" and external is None and isinstance(official, dict)
+                and official.get("consent") is True and official.get("mode") in ("test", "production")
+                and isinstance(official.get("contract"), str)
+                and re.fullmatch("[A-Za-z0-9][A-Za-z0-9_-]{2,79}", official["contract"]),
+                "Official upgrades require consent, an eligible contract and a 19.0 backup.")
+    local = not external and not official
+    if local and target == "20.0":
         require(Path("/etc/social-medea/openupgrade-20.0.commit").exists(),
                 "OCA 20.0 base migration is not ready. Upload and select a completed 20.0 ZIP.")
     upgrade_archive(req["id"], source, stage)
-    if not external:
+    if local:
         root, done = engine(stage, target)
     major = dump_major(stage)
     pg = pull("postgres:" + str(major))
@@ -946,13 +1022,35 @@ def upgrade(req, stage):
             before = validate_modules(db, old_modules, source)
             companies = identity_check(db)
             require(companies, "Missing source company records.")
-            if not external:
+            if official:
+                exchange = stage / "exchange"
+                exchange.mkdir()
+                export_copy(db, exchange / "source.dump")
+            if local:
                 missing = missing_coverage(source, target, before, done, old_modules, new_modules)
                 require(not missing, "OpenUpgrade coverage missing for: " + ", ".join(missing)[:150])
                 migrate_copy(stage, db, network, image, password, root, target)
                 after = validate_modules(db, new_modules, target)
                 require(identity_check(db) == companies, "Company records changed during migration.")
-        if external:
+        if official:
+            major = 18
+            pg = pull("postgres:18")
+            result = stage / "result"
+            result.mkdir()
+            files = result / "filestore"
+            if (stage / "filestore").exists():
+                (stage / "filestore").rename(files)
+            directory = official_upgrade(exchange, files, pg, official)
+            with migration_db(pg, network, password, stage, directory) as db:
+                docker("exec", "--user", "65534:65534", db, "pg_restore", "--no-owner", "--no-acl",
+                       "--exit-on-error", "-U", "odoo", "-d", "odoo", "-Fd", "/returned",
+                       timeout=3600, importing=("Official Odoo 20", major))
+                after = validate_modules(db, new_modules, target)
+                require(identity_check(db) == companies, "Odoo result company records do not match.")
+                verify_files(db, files)
+                export_copy(db, result / "database.dump")
+            stage = result
+        elif external:
             result = stage / "result"
             result.mkdir()
             upgrade_archive(external, target, result)
@@ -968,7 +1066,9 @@ def upgrade(req, stage):
         require(not ((before & new_modules) - after), "Expected standard modules missing after upgrade.")
     finally:
         docker("network", "rm", network, check=False)
-    return provision(dict(req, op="restore"), stage, target, images=(image, pg, major))
+    restore = dict(req, op="restore")
+    restore.pop("official", None)
+    return provision(restore, stage, target, images=(image, pg, major))
 
 
 def provision(req, stage, v, images=None):

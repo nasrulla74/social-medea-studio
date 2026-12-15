@@ -13,6 +13,56 @@ spec.loader.exec_module(worker)
 
 
 class UpgradeTest(unittest.TestCase):
+    def test_service_requires_explicit_authorization(self):
+        options = dict(mode="test", consent=True, contract="M123456")
+        req = dict(id="source", source="19.0", target="20.0", official=options)
+        with patch.object(worker, "upgrade_archive") as archive:
+            for change in [dict(resultId="another"), dict(source="18.0", target="19.0"),
+                           dict(official=dict(options, consent=False)), dict(official=dict(options, mode="wipe"))]:
+                with self.assertRaisesRegex(worker.Failure, "consent"):
+                    worker.upgrade(dict(req, **change), None)
+            archive.assert_not_called()
+
+    def test_service_result(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exchange = Path(tmp) / "exchange"
+            exchange.mkdir()
+            files = Path(tmp) / "files"
+            files.mkdir()
+            (files / "original").touch()
+            with self.assertRaisesRegex(worker.Failure, "No complete"):
+                worker.official_result(exchange, files)
+            dump = exchange / "updated.dump"
+            dump.mkdir()
+            (dump / "toc.dat").write_bytes(b"PGDMP")
+            delta = exchange / "filestore" / "aa"
+            delta.mkdir(parents=True)
+            (delta / ("a" * 40)).write_bytes(b"added")
+            self.assertEqual(worker.official_result(exchange, files), dump)
+            self.assertTrue((files / "original").exists())
+            self.assertEqual((files / "aa" / ("a" * 40)).read_bytes(), b"added")
+            (delta / "bad").symlink_to(files)
+            with self.assertRaisesRegex(worker.Failure, "Unsafe"):
+                worker.official_result(exchange, files)
+
+    def test_service_checks_target_before_provision(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
+            for name in ("upgrade_archive", "pull", "core_modules", "docker", "restore_database",
+                         "verify_files", "validate_modules", "migration_db", "identity_check",
+                         "official_upgrade", "provision", "engine"):
+                stack.enter_context(patch.object(worker, name))
+            worker.core_modules.return_value = worker.validate_modules.return_value = {"base", "web"}
+            worker.identity_check.return_value = "same"
+            req = dict(id="source", name="new", source="19.0", target="20.0",
+                       official=dict(mode="test", consent=True, contract="M123456"))
+            worker.upgrade(req, Path(tmp))
+            worker.engine.assert_not_called()
+            worker.official_upgrade.assert_called_once()
+            self.assertEqual(worker.verify_files.call_count, 2)
+            self.assertEqual(worker.validate_modules.call_args.args[2], "20.0")
+            self.assertNotIn("official", worker.provision.call_args.args[0])
+            self.assertTrue((Path(tmp) / "result/database.dump").exists())
+
     def test_sql_import_version(self):
         with tempfile.TemporaryDirectory() as tmp:
             stage = Path(tmp)
