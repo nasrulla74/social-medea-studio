@@ -1,0 +1,30 @@
+# Odoo Community database upgrades
+
+This desktop feature uses the existing trusted SSH worker. No Studio API deployment or Studio database migration is needed. Use a disposable test server first. Keep independent copies of both the database and filestore.
+
+## Supported paths
+
+- **18.0 → 19.0** uses the pinned [OCA OpenUpgrade revision](https://github.com/OCA/OpenUpgrade/tree/f23311d26bc02fa3a339878dbaade81710a7b7eb) and [openupgradelib](https://github.com/OCA/openupgradelib/tree/3d0e6e0435ba1cca74a4003b15c3f16c382c122b). Only standard modules marked Done or Nothing to do in the target coverage table are eligible. This check cannot guarantee correctness.
+- **19.0 → 20.0** currently requires a complete, externally migrated ZIP. The [reviewed OCA coverage](https://github.com/OCA/OpenUpgrade/blob/49d1749bdcc777f04601ef2dd3727ee788c41d24/docsource/modules190-200.rst) does not mark base ready. The worker blocks that local engine. An administrator may opt into a future independently tested OCA commit by putting its exact 40-character lowercase Git SHA in /etc/social-medea/openupgrade-20.0.commit, owned by root without group or other write permission. The same module and migration checks apply. Never bypass coverage or edit version fields.
+- No Enterprise or custom modules, extra addon trees, pending module operations, external filestores, direct 18 → 20 jumps or in-place upgrades.
+
+## Procedure
+
+1. Upload a trusted standard Odoo ZIP with manifest, database and complete filestore under Servers → Odoo Instances → Backups. A Studio archive with no addon files is also accepted. Excluding files does not uninstall custom modules.
+2. For an external migration, use a trusted migration provider separately. Upload the complete target-version Odoo ZIP for the same database as a second backup. Standalone SQL dumps and partial filestores are unsupported. Studio does not transmit your backup to an upgrade provider.
+3. On the original backup choose Upgrade database, name the new instance, select local migration or the target ZIP, and confirm the server and backup IDs. Imported results are checked against company IDs, names and creation dates. This is a consistency check, not proof of provenance.
+4. Keep the desktop open. The worker uses official Docker images, PostgreSQL 16, temporary isolated storage and an internal network. Local migration downloads code from codeload.github.com. Allow ample free space for both images, restored PostgreSQL data, extracted files and the final instance. Temporary resources normally stop on completion. Check disk and Docker after host interruptions.
+5. The new instance uses a private loopback port, retained database logins and disabled cron. Review outgoing integrations before logging in. Verify company and user data, account balances, taxes, stock, attachments, access rules and representative business flows. Keep the original instance unchanged until acceptance. There is no automatic cutover.
+
+## Development checks
+
+Run from the repository root on a test machine.
+
+```powershell
+python apps/desktop/tests/odoo_upgrade_test.py
+pnpm --dir apps/desktop typecheck
+pnpm --dir apps/desktop lint
+pnpm --dir apps/desktop exec vitest run --config config/vitest.config.ts tests/features/servers
+```
+
+Test a disposable standard 18.0 fixture, an unsupported module, a mismatched result and a complete externally upgraded pair. Check source ZIP hashes and instance counts before and after each attempt.

@@ -325,7 +325,7 @@ export function registerManagedServerIPC(isTrustedSender: TrustedSender): void {
             if (request.op !== 'list') await authorize()
             if (closed()) throw new Error('SSH connection expired.')
           }),
-        request.op === 'list' ? 60000 : 2 * 60 * 60 * 1000,
+        request.op === 'list' ? 60000 : (request.op === 'upgrade' ? 6 : 2) * 60 * 60 * 1000,
       )
       if (!result.trusted) throw new Error('Server fingerprint changed. Connection blocked.')
       await verifyScope(workspaceId, scope)

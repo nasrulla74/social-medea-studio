@@ -33,6 +33,7 @@ const descriptions = {
   configure: 'Apply configuration and restart Odoo',
   domain: 'Publish Odoo over HTTPS, request a Let’s Encrypt certificate and reload Nginx',
   upload: 'Upload a trusted Odoo ZIP to private server storage',
+  upgrade: 'Upgrade a trusted standard Odoo backup into a separate private instance',
   restore:
     'Create an isolated instance from this trusted backup. SQL and addons can execute code. Review integrations before use',
 }
@@ -99,6 +100,11 @@ export async function chooseOperation(request: OdooRequest, host: string) {
       'id' in request && request.id,
       'name' in request && request.name,
       request.op === 'create' && request.version,
+      request.op === 'upgrade' &&
+        ('Odoo ' + request.source + ' → ' + request.target + '\n' +
+          (request.resultId ? 'Verify and import upgraded ZIP ' + request.resultId :
+            'Download OCA OpenUpgrade from GitHub. Run migration on an isolated copy on this host.') +
+          '\nNo extra addons. SQL can execute code. Review email, payments and integrations before use.'),
       request.op === 'domain' &&
         request.domain + ' · ' + request.email + ' · Agree to Let’s Encrypt terms',
       file,

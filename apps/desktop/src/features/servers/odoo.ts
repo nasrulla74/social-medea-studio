@@ -112,7 +112,15 @@ export const odooRequest = z
     z.strictObject({ serverId, op: z.literal('upload') }),
     z.strictObject({ serverId, op: z.literal('download'), id }),
     z.strictObject({ serverId, op: z.literal('restore'), id, name }),
+    z.strictObject({
+      serverId, op: z.literal('upgrade'), id, name,
+      source: z.enum(['18.0', '19.0']), target: z.enum(['19.0', '20.0']),
+      resultId: id.nullable(),
+    }),
   ])
+  .refine((v) => v.op !== 'upgrade' || (
+    v.resultId !== v.id && v.target === (v.source === '18.0' ? '19.0' : '20.0')
+  ), { path: ['target'] })
   .refine((v) => !('confirm' in v) || v.confirm === v.id.slice(0, 8), { path: ['confirm'] })
 export const archive = z.strictObject({
   id,

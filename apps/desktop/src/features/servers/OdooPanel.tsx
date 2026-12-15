@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Archive,
+  ArrowUpCircle,
   ExternalLink,
   Ellipsis,
   Cloud,
@@ -28,7 +29,7 @@ type Instance = OdooInventory['instances'][number]
 type Backup = OdooInventory['backups'][number]
 type Panel =
   | { kind: 'create' }
-  | { kind: 'restore' | 'deleteBackup'; backup: Backup }
+  | { kind: 'restore' | 'upgrade' | 'deleteBackup'; backup: Backup }
   | {
       kind: 'manage' | 'configure' | 'domain' | 'deleteInstance' | 'schedule' | 'repair'
       instance: Instance
@@ -50,6 +51,7 @@ const labels = {
   schedule: 'Schedule backups',
   create: 'Install instance',
   restore: 'Restore as new instance',
+  upgrade: 'Upgrade database',
   configure: 'Configuration',
   domain: 'Set domain',
   backup: 'Create backup',
@@ -113,7 +115,7 @@ export function OdooPanel({ workspaceId, server }: { workspaceId: string; server
       setMessage(
         labels[op] +
           ' completed.' +
-          (op === 'restore'
+          (op === 'restore' || op === 'upgrade'
             ? ' Scheduled jobs are disabled. Review email, payments and integrations before enabling them.'
             : op === 'repair'
               ? ' Reload Odoo with Ctrl+F5.'
@@ -341,6 +343,14 @@ export function OdooPanel({ workspaceId, server }: { workspaceId: string; server
                                   }
                                 />
                               )}
+                            {['18.0', '19.0'].includes(row.version) && (
+                              <IconButton
+                                icon={ArrowUpCircle}
+                                label={row.addons ? 'Upgrade requires a ZIP without extra addons' : 'Upgrade database'}
+                                disabled={busy || unavailable || row.addons}
+                                onClick={() => open({ kind: 'upgrade', backup: row })}
+                              />
+                            )}
                             <IconButton
                               icon={RotateCcw}
                               label="Restore as new instance"
@@ -517,6 +527,7 @@ function OdooForm({
   submit: (v: Record<string, unknown>) => void
 }) {
   const op = panel.kind
+  const [method, setMethod] = useState('')
   const instance = 'instance' in panel ? panel.instance : null
   const schedule = instance?.schedule
   const [day, setDay] = useState<string>(schedule?.day ?? 'daily')
@@ -564,6 +575,12 @@ function OdooForm({
       })
     else if (op === 'domain' && 'instance' in panel)
       submit({ op, id: panel.instance.id, email: f.get('email'), domain: f.get('domain') })
+    else if (panel.kind === 'upgrade')
+      submit({
+        op, id: panel.backup.id, name: f.get('name'), source: panel.backup.version,
+        target: panel.backup.version === '18.0' ? '19.0' : '20.0',
+        resultId: method || null,
+      })
     else if (panel.kind === 'restore') submit({ op, id: panel.backup.id, name: f.get('name') })
     else
       submit({
@@ -586,7 +603,7 @@ function OdooForm({
             {panel.instance.name} · Odoo {panel.instance.version}
           </p>
         )}
-        {(op === 'create' || op === 'restore') && (
+        {(op === 'create' || op === 'restore' || op === 'upgrade') && (
           <label>
             Instance name
             <input
@@ -632,6 +649,27 @@ function OdooForm({
               Requires a published image tag, root SSH and Docker. A private PostgreSQL 16 database will
               be created.
             </p>
+          </>
+        )}
+        {panel.kind === 'upgrade' && (
+          <>
+            <strong>{panel.backup.version} → {panel.backup.version === '18.0' ? '19.0' : '20.0'} · {panel.backup.name}</strong>
+            <p>Creates a new, private Community instance. Original ZIP stays unchanged. No extra addons or pending module updates.</p>
+            <label>
+              Migration method
+              <select className={field} name="resultId" value={method} onChange={e=>setMethod(e.target.value)}>
+                <option value="">Local OCA OpenUpgrade</option>
+                {archives.filter(a => !a.addons && a.version === (panel.backup.version === '18.0' ? '19.0' : '20.0')).map(a =>
+                  <option key={a.id} value={a.id}>Import {a.version} · {a.name} · {a.id.slice(0,8)} · {new Date(a.created).toLocaleString()}</option>
+                )}
+              </select>
+            </label>
+            {method && <p>Selected upgraded ZIP · {method}</p>}
+            {!method && panel.backup.version === '19.0' && <p className="text-destructive">
+              The bundled OCA revision lacks 20.0 base coverage. Upload a complete, externally upgraded 20.0 ZIP first, or configure a reviewed compatible OCA revision.
+            </p>}
+            <p className="text-muted-foreground">Local migration downloads OCA code and checks module coverage. For external upgrades, select the matching upgraded ZIP with filestore. Studio never sends your backup to an upgrade service.</p>
+            <label><input required type="checkbox" /> I trust the selected backups and will verify the new database before use.</label>
           </>
         )}
         {panel.kind === 'restore' && (
@@ -855,7 +893,7 @@ function OdooForm({
         )}
         <Button type="submit" variant={deleting ? 'destructive' : 'default'} disabled={busy} size="sm">
           {deleting ? <Trash2 /> : <Save />}
-          {labels[op]}
+          {op === 'upgrade' && method ? 'Verify and create instance' : labels[op]}
         </Button>
       </fieldset>
     </form>

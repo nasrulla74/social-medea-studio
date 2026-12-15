@@ -630,10 +630,261 @@ def restore_database(stage, db, v):
     )
 
 
-def provision(req, stage, v):
-    space(STUDIO, 9 * GIB)
-    image = pull("odoo:" + version(v))
+
+# Migration runs only on an isolated copy. No downloaded code runs on the SSH host.
+UPGRADE_TARGETS = {"18.0": "19.0", "19.0": "20.0"}
+OPENUPGRADE = {
+    "19.0": "f23311d26bc02fa3a339878dbaade81710a7b7eb",
+    "20.0": "49d1749bdcc777f04601ef2dd3727ee788c41d24",
+}
+UPGRADELIB = "3d0e6e0435ba1cca74a4003b15c3f16c382c122b"
+
+
+def upgrade_archive(key, expected, destination):
+    meta = metadata(identifier(key))
+    archive = STORE / (key + ".zip")
+    require(meta["version"] == expected, "Backup version changed. Refresh Backups.")
+    require(digest(archive) == meta["sha256"], "Backup integrity check failed.")
+    v, total, addons, _ = inspect_zip(archive)
+    require(v == expected and not addons, "Choose a standard Odoo ZIP without extra addons.")
+    space(destination, 9 * GIB + total * 3)
+    require(extract(archive, destination) == expected, "Unexpected archive version.")
+
+
+def migration_code(root, repo, commit, folders):
+    require(repo in ("OpenUpgrade", "openupgradelib") and re.fullmatch("[0-9a-f]{40}", commit),
+            "Invalid migration engine revision.")
+    conn = http.client.HTTPSConnection("codeload.github.com", timeout=45)
+    try:
+        with tempfile.TemporaryFile() as tmp:
+            conn.request("GET", "/OCA/" + repo + "/zip/" + commit)
+            response = conn.getresponse()
+            require(response.status == 200, "Cannot fetch the pinned OCA migration engine.")
+            until = time.monotonic() + 240
+            while chunk := response.read(1024**2):
+                tmp.write(chunk)
+                require(tmp.tell() <= 256 * 1024**2 and time.monotonic() < until,
+                        "Migration engine download exceeded limits.")
+            with zipfile.ZipFile(tmp) as z:
+                size = 0
+                for item in z.infolist():
+                    if item.is_dir():
+                        continue
+                    parts = item.filename.split("/")[1:]
+                    if not parts or parts[0] not in folders:
+                        continue
+                    size += item.file_size
+                    require(size < GIB and not {"", ".", ".."}.intersection(parts)
+                            and not stat.S_ISLNK(item.external_attr >> 16), "Invalid engine archive.")
+                    dest = root.joinpath(*parts)
+                    require(root in dest.resolve().parents, "Invalid migration script path.")
+                    dest.parent.mkdir(exist_ok=True, parents=True)
+                    with z.open(item) as source, dest.open("xb") as output:
+                        shutil.copyfileobj(source, output, 1024**2)
+    except (OSError, http.client.HTTPException, zipfile.BadZipFile):
+        raise Failure("Unable to download migration engine. Check HTTPS access to codeload.github.com.")
+    finally:
+        conn.close()
+
+
+def coverage(text):
+    done = set()
+    for line in text.splitlines():
+        match = re.match(r"^\|\s*(?:\|del\|\s*)?([a-zA-Z0-9_]+)\s*\|\s*(Done|Nothing to do)\s*\|", line)
+        if match:
+            done.add(match[1])
+    return done
+
+
+def engine(stage, target):
+    root = stage / "migration"
+    root.mkdir()
+    revision = OPENUPGRADE[target]
+    # Administrators can opt into a reviewed newer OCA revision once coverage is available.
+    pin = Path("/etc/social-medea/openupgrade-" + target + ".commit")
+    if pin.exists():
+        require(private(pin).stat().st_size <= 64, "Invalid OpenUpgrade revision file.")
+        revision = pin.read_text().strip()
+    migration_code(root, "OpenUpgrade", revision, {"openupgrade_framework", "openupgrade_scripts", "docsource"})
+    filename = "modules180-190.rst" if target == "19.0" else "modules190-200.rst"
+    path = root / "docsource" / filename
+    require(path.is_file(), "Missing target migration coverage.")
+    done = coverage(path.read_text())
+    scripts = root / "openupgrade_scripts" / "scripts" / "base"
+    require("base" in done and any(scripts.glob(target + ".*/pre*.py")),
+            "OCA base migration is not ready for " + target + ". Import a fully upgraded ZIP instead.")
+    # Refuse a plain "-u all" that skipped the framework or upgrade path.
+    for folder in {p.parent for p in scripts.glob(target + ".*/pre*.py")}:
+        (folder / "pre-00-studio-check.py").write_text(
+            "import sys\nfrom pathlib import Path\n\n"
+            "def migrate(cr, version):\n"
+            "    if 'odoo.addons.openupgrade_framework' not in sys.modules:\n"
+            "        raise RuntimeError('Missing OpenUpgrade framework')\n"
+            "    Path('/var/lib/odoo/.studio-upgrade').write_text(str(version))\n"
+        )
+    migration_code(root, "openupgradelib", UPGRADELIB, {"openupgradelib"})
+    for path in [root, *root.rglob("*")]:
+        path.chmod(0o755 if path.is_dir() else 0o644)
+    return root, done
+
+
+def core_modules(image):
+    code = ("from pathlib import Path; "
+            "print('\\n'.join(p.parent.name for p in "
+            "Path('/usr/lib/python3/dist-packages/odoo/addons').glob('*/__manifest__.py')))")
+    modules = set(capture("run", "--rm", "--network", "none", "--entrypoint", "python3",
+                          image, "-c", code).splitlines())
+    require({"base", "web"} <= modules, "Cannot identify standard modules in official Odoo image.")
+    return modules
+
+
+def upgrade_query(db, sql):
+    return capture("exec", db, "psql", "-X", "-U", "odoo", "-d", "odoo", "-Atc", sql)
+
+
+def validate_modules(db, allowed, expected):
+    query = ("SELECT name, state, coalesce(latest_version,'') FROM ir_module_module "
+             "WHERE state IN ('installed','to install','to remove','to upgrade')")
+    modules = set()
+    for line in upgrade_query(db, query).splitlines():
+        name, state, release = line.split("|")
+        require(re.fullmatch("[A-Za-z0-9_]+", name) and state == "installed",
+                "Pending module operations. Complete them before taking the backup.")
+        require(release.startswith(expected + "."), "Incomplete module migration: " + name[:64])
+        modules.add(name)
+    require("base" in modules, "Missing installed base module.")
+    extra = sorted(modules - allowed)
+    require(not extra, "Unsupported or extra modules: " + ", ".join(extra)[:155])
+    return modules
+
+
+@contextlib.contextmanager
+def migration_db(pg, network, password, stage):
+    # Anonymous PostgreSQL volume belongs only to this --rm container.
+    env = stage / "temporary-postgres.env"
+    atomic(env, "POSTGRES_PASSWORD=" + secrets.token_hex(32) + "\n")
+    cid = capture("run", "-d", "--rm", "--network", network, "--network-alias", "migration-db",
+                  "--env-file", str(env), "--log-opt", "max-size=5m", pg)
+    require(re.fullmatch("[0-9a-f]{64}", cid), "Invalid temporary PostgreSQL identity.")
+    try:
+        for _ in range(90):
+            if docker("exec", cid, "pg_isready", "-h", "127.0.0.1", "-U", "postgres", check=False):
+                break
+            time.sleep(1)
+        else:
+            raise Failure("Temporary PostgreSQL startup timed out.")
+        sql = ("CREATE ROLE odoo LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '"
+               + password + "';\nCREATE DATABASE odoo OWNER odoo;\n")
+        docker("exec", "-i", cid, "psql", "-X", "-U", "postgres", "-v", "ON_ERROR_STOP=1",
+               data=sql.encode())
+        yield cid
+    finally:
+        docker("stop", "--time", "30", cid, timeout=45, check=False)
+
+
+def identity_check(db):
+    return upgrade_query(
+        db, "SELECT md5(string_agg(id::text || ':' || name || ':' || coalesce(create_date::text,''), "
+            "',' ORDER BY id)) FROM res_company"
+    )
+
+
+def migrate_copy(stage, db, network, image, password, root, target):
+    uid, gid = [int(capture("run", "--rm", "--network", "none", "--entrypoint", "id", image, f, "odoo"))
+                for f in ("-u", "-g")]
+    require(uid > 0 and gid > 0, "Invalid Odoo migration user.")
+    data = stage / "migration-data"
+    files = data / "filestore" / "odoo"
+    files.parent.mkdir(parents=True)
+    if (stage / "filestore").exists():
+        (stage / "filestore").rename(files)
+    else:
+        files.mkdir()
+    own_tree(data, uid, gid)
+    conf = stage / "migration.conf"
+    atomic(conf, "[options]\ndb_host = migration-db\ndb_user = odoo\ndb_password = " + password
+           + "\ndb_name = odoo\ndata_dir = /var/lib/odoo\nmax_cron_threads = 0\nworkers = 0\n",
+           0o640, gid)
+    name = "studio-migrate-" + uuid.uuid4().hex
+    try:
+        docker("run", "--rm", "--name", name, "--network", network,
+               "--security-opt", "no-new-privileges", "--cap-drop", "ALL",
+               "--log-opt", "max-size=10m", "--log-opt", "max-file=2",
+               "-v", str(data) + ":/var/lib/odoo", "-v", str(root) + ":/migration:ro",
+               "-v", str(conf) + ":/etc/odoo/odoo.conf:ro", "-e", "PYTHONPATH=/migration",
+               "--entrypoint", "odoo", image, "-c", "/etc/odoo/odoo.conf", "-d", "odoo",
+               "--addons-path=/usr/lib/python3/dist-packages/odoo/addons,/migration",
+               "--upgrade-path=/migration/openupgrade_scripts/scripts", "--load=base,web,openupgrade_framework",
+               "--no-http", "--stop-after-init", "--update=all", "--limit-time-real=3600",
+               timeout=3700, message="OpenUpgrade failed for " + target + ". Check module coverage and disk space.")
+    except subprocess.TimeoutExpired:
+        docker("stop", name, timeout=45, check=False)
+        raise
+    require(not any(p.is_symlink() or not (p.is_file() or p.is_dir()) for p in data.rglob("*")),
+            "Unexpected migration output.")
+    marker = data / ".studio-upgrade"
+    require(marker.is_file() and marker.stat().st_size < 100
+            and UPGRADE_TARGETS.get(".".join(marker.read_text().split(".")[:2])) == target,
+            "OpenUpgrade did not execute the expected base migration. No instance was created.")
+    verify_files(db, files)
+    files.rename(stage / "filestore")
+    with (stage / "database.dump").open("wb") as out:
+        docker("exec", db, "pg_dump", "-U", "odoo", "-Fc", "--no-owner", "--no-acl", "odoo",
+               stdout=out, timeout=1800, message="Cannot save the migrated database.")
+    (stage / "dump.sql").unlink(missing_ok=True)
+
+
+def upgrade(req, stage):
+    source = req["source"]
+    target = UPGRADE_TARGETS.get(source)
+    require(target and target == req["target"], "Choose 18 to 19 or 19 to 20.")
+    external = req.get("resultId")
+    require(not external or external != req["id"], "Select a separate upgraded ZIP.")
+    if not external and target == "20.0":
+        require(Path("/etc/social-medea/openupgrade-20.0.commit").exists(),
+                "OCA 20.0 base migration is not ready. Upload and select a completed 20.0 ZIP.")
+    upgrade_archive(req["id"], source, stage)
+    if not external:
+        root, done = engine(stage, target)
     pg = pull("postgres:16")
+    old_modules = core_modules(pull("odoo:" + source))
+    image = pull("odoo:" + target)
+    new_modules = core_modules(image)
+    network = "studio-upgrade-" + uuid.uuid4().hex
+    password = secrets.token_hex(32)
+    docker("network", "create", "--internal", network)
+    try:
+        with migration_db(pg, network, password, stage) as db:
+            restore_database(stage, db, source)
+            verify_files(db, stage / "filestore")
+            before = validate_modules(db, old_modules, source)
+            companies = identity_check(db)
+            require(companies, "Missing source company records.")
+            if not external:
+                missing = sorted(before - done)
+                require(not missing, "OpenUpgrade coverage missing for: " + ", ".join(missing)[:150])
+                migrate_copy(stage, db, network, image, password, root, target)
+                after = validate_modules(db, new_modules, target)
+                require(identity_check(db) == companies, "Company records changed during migration.")
+        if external:
+            result = stage / "result"
+            result.mkdir()
+            upgrade_archive(external, target, result)
+            with migration_db(pg, network, password, stage) as db:
+                restore_database(result, db, target)
+                verify_files(db, result / "filestore")
+                after = validate_modules(db, new_modules, target)
+                require(identity_check(db) == companies, "Upgraded ZIP company records do not match.")
+            stage = result
+        require(not ((before & new_modules) - after), "Expected standard modules missing after upgrade.")
+    finally:
+        docker("network", "rm", network, check=False)
+    return provision(dict(req, op="restore"), stage, target, images=(image, pg))
+
+
+def provision(req, stage, v, images=None):
+    space(STUDIO, 9 * GIB)
+    image, pg = images or (pull("odoo:" + version(v)), pull("postgres:16"))
     key = str(uuid.uuid4())
     base = STUDIO / key
     p = prefix(base)
@@ -1759,11 +2010,13 @@ def dispatch(req):
         return {"ready": True}
     if op == "upload":
         return publish(identifier(req["id"]), "Uploaded backup", req["sha256"])
-    if op in ("create", "restore"):
+    if op in ("create", "restore", "upgrade"):
         STUDIO.mkdir(parents=True, exist_ok=True, mode=0o700)
         private(STUDIO)
         with lock("orbit-create-instance"), tempfile.TemporaryDirectory(dir=STUDIO) as temp:
             stage = Path(temp)
+            if op == "upgrade":
+                return upgrade(req, stage)
             if op == "restore":
                 meta = metadata(req["id"])
                 archive = STORE / (req["id"] + ".zip")
