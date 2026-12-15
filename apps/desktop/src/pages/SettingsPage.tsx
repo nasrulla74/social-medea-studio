@@ -2,6 +2,7 @@ import { OdooSettings } from '@/features/workflows/OdooSettings'
 import { AccountPanel } from '@/features/auth/components/AccountPanel'
 import { ServerConnectionSettings } from '@/features/auth/components/ServerConnectionSettings'
 import { CLIENT_DATA_MODE } from '@/config/api'
+import { APP_DISPLAY_NAME } from '@/config/branding'
 
 import { PageContainer } from '@/components/layout/PageContainer'
 import { PageHeader } from '@/components/layout/PageHeader'
@@ -69,7 +70,7 @@ export function SettingsPage({
             </h3>
 
             <p className="mt-1 text-[12px] text-muted-foreground">
-              Choose how Social Medea Studio looks on your device.
+              Choose how {APP_DISPLAY_NAME} looks on your device.
             </p>
 
             <div

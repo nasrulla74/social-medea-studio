@@ -152,7 +152,7 @@ export async function testServerConnection(
       baseURL,
       latencyMs: null,
       version: null,
-      message: 'Unable to connect to the Social Medea API.',
+      message: 'Unable to connect to the configured API.',
     }
   }
 }

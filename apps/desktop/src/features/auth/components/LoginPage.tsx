@@ -1,11 +1,11 @@
 import { ServerConnectionSettings } from './ServerConnectionSettings'
 import { Settings } from 'lucide-react'
+import { APP_DISPLAY_NAME, APP_MARK_FILE } from '@/config/branding'
 
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import {
-  Layers,
   Eye,
   EyeOff,
   ShieldCheck,
@@ -89,11 +89,11 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       <div className="w-full max-w-[340px]">
         <div className="mb-7 flex flex-col items-center gap-2">
           <div className="flex size-12 items-center justify-center rounded-xl border bg-muted">
-            <Layers size={25} strokeWidth={1.6} />
+            <img src={`./${APP_MARK_FILE}`} alt="" className="size-8" />
           </div>
 
           <h1 className="text-xl font-semibold tracking-tight">
-            Social Medea
+            {APP_DISPLAY_NAME}
           </h1>
 
           <p className="text-xs text-muted-foreground">

@@ -1,5 +1,6 @@
 import { app, dialog } from 'electron'
 import { createRequire } from 'node:module'
+import { APP_DISPLAY_NAME } from '../src/config/branding'
 
 export function checkForDesktopUpdates() {
   if (!app.isPackaged) return
@@ -21,7 +22,7 @@ export function checkForDesktopUpdates() {
       void dialog
         .showMessageBox({
           type: 'info',
-          title: 'Social Medea Studio',
+          title: APP_DISPLAY_NAME,
           message: 'Version ' + info.version + ' is ready.',
           detail: 'Wait for active transfers to finish before restarting.',
           buttons: ['Later', 'Restart and install'],

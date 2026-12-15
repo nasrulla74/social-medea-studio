@@ -1,4 +1,5 @@
 import { checkForDesktopUpdates } from './updates';
+import { APP_DISPLAY_NAME, APP_WINDOW_ICON_FILE } from '../src/config/branding';
 import {
   app,
   BrowserWindow,
@@ -87,7 +88,7 @@ app.on('second-instance', () => {
 
 function createWindow() {
   win = new BrowserWindow({
-    title: 'Social Medea Studio',
+    title: APP_DISPLAY_NAME,
     width: 1440,
     height: 900,
     minWidth: 1100,
@@ -98,7 +99,7 @@ function createWindow() {
     minimizable: true,
     fullscreenable: true,
     autoHideMenuBar: true,
-    icon: path.join(process.env.VITE_PUBLIC, 'electron-vite.svg'),
+    icon: path.join(process.env.VITE_PUBLIC, APP_WINDOW_ICON_FILE),
     webPreferences: {
       preload: path.join(__dirname, 'preload.mjs'),
 
