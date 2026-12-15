@@ -1,6 +1,9 @@
+import { useQuery } from '@tanstack/react-query'
+import { request } from '@/features/ai/request'
 import { useAuth } from '@/features/auth/context/auth-context'
 
 import {
+  Bell,
   ChevronRight,
   LogOut,
   Layers,
@@ -12,17 +15,27 @@ import { Badge } from '@/components/ui/badge'
 import { IconButton } from '@/components/common/IconButton'
 
 interface AppHeaderProps {
+  onTeam?: () => void
   activePage: string
   resolvedTheme: 'light' | 'dark'
   onToggleTheme: () => void
 }
 
 export function AppHeader({
+  onTeam,
   activePage,
   resolvedTheme,
   onToggleTheme,
 }: AppHeaderProps) {
   const auth = useAuth()
+  const unread = useQuery({
+    queryKey: ['team', auth?.workspace.id, auth?.user.id, 'count'],
+    enabled: !!auth && !!onTeam && !!window.desktopBusiness,
+    queryFn: () => auth ? request<number>(auth.workspace.id, 'POST', '/team/count', {}) : Promise.resolve(0),
+    refetchInterval: 60000,
+    retry: false,
+    gcTime: 0,
+  })
   const isDark = resolvedTheme === 'dark'
 
   return (
@@ -55,6 +68,13 @@ export function AppHeader({
       </div>
 
       <div className="studio-header-actions">
+        {auth && onTeam && (
+          <button className="flex items-center gap-1 rounded px-2 py-1 hover:bg-muted"
+            title="Team notifications" aria-label={'Team notifications · ' + (unread.data ?? '—')} onClick={onTeam}>
+            <Bell size={15} />
+            {!!unread.data && <Badge variant="secondary">{unread.data}</Badge>}
+          </button>
+        )}
         <Badge
           variant="secondary"
           className="rounded-sm px-2 py-0.5 text-[10px] font-normal"

@@ -52,6 +52,7 @@ TABLES = [
     "billing_invoices",
     "billing_payments",
     "ai_generations",
+    "team_events",
 ]
 
 

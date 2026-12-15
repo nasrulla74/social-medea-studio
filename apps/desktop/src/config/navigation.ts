@@ -104,6 +104,12 @@ export const navigationItems = [
     description: 'Manage SSH servers and resource monitoring',
   },
   {
+    id: 'team',
+    label: 'Team',
+    icon: Users,
+    description: 'Assignments, notifications and team access',
+  },
+  {
     id: 'settings',
     label: 'Settings',
     icon: Settings,

@@ -66,6 +66,8 @@ export function AppSidebar({
         aria-label="Main navigation"
       >
         {navigationItems.map((item) => {
+          if (['servers', 'billing', 'workflows', 'social-connections'].includes(item.id)
+            && !['owner', 'admin'].includes(auth?.workspace.role ?? '')) return null
           const Icon = item.icon
           const selected = activePage === item.id
 

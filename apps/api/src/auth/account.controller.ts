@@ -139,6 +139,10 @@ export class AccountController {
           await tx.workspaceMembership.create({
             data: { workspaceId: invite.workspaceId, userId: member.id, role: invite.role },
           })
+          await tx.teamEvent.create({ data: {
+            workspaceId: invite.workspaceId, actorId: member.id, subjectId: member.id,
+            summary: 'Invitation accepted · ' + invite.role,
+          } })
         })
       }
       return success({ ok: true })
@@ -220,21 +224,40 @@ export class WorkspaceAdminController {
         tokenHash: hashToken(code),
         expiresAt: new Date(Date.now() + 48 * 3600000),
       }
-      await this.db.workspaceInvite.upsert({
+      await this.db.$transaction(async tx => {
+        const invite = await tx.workspaceInvite.upsert({
         where: { workspaceId_email: { workspaceId, email: a.email } },
         update: data,
         create: { ...data, workspaceId, email: a.email },
       })
+        await tx.teamEvent.create({ data: { workspaceId, actorId: userId, subjectId: invite.id,
+          summary: 'Invitation issued · ' + a.role } })
+      })
       return success({ code })
     }
-    if (a.op === 'cancel') await this.db.workspaceInvite.deleteMany({ where: { workspaceId, id: a.id } })
+    if (a.op === 'cancel') await this.db.$transaction(async tx => {
+      const deleted = await tx.workspaceInvite.deleteMany({ where: { workspaceId, id: a.id } })
+      if (deleted.count) await tx.teamEvent.create({ data: {
+        workspaceId, actorId: userId, subjectId: a.id, summary: 'Invitation cancelled',
+      } })
+    })
     if (a.op === 'member') {
       if (a.id === userId) throw new BadRequestException()
-      const result = await this.db.workspaceMembership.updateMany({
+      await this.db.$transaction(async tx => {
+      const result = await tx.workspaceMembership.updateMany({
         where: { workspaceId, userId: a.id, role: { not: 'owner' } },
         data: { role: a.role, isActive: a.active },
       })
       if (!result.count) throw new BadRequestException()
+      if (!a.active || a.role !== 'admin') {
+        await tx.contentPost.updateMany({ where: { workspaceId, reviewerId: a.id }, data: { reviewerId: null } })
+      }
+      if (!a.active) await tx.client.updateMany({
+        where: { workspaceId, accountManagerId: a.id }, data: { accountManagerId: null, updatedBy: userId },
+      })
+      await tx.teamEvent.create({ data: { workspaceId, actorId: userId, subjectId: a.id,
+        recipientId: a.id, summary: 'Membership · ' + a.role + (a.active ? ' · active' : ' · deactivated') } })
+      })
     }
     if (a.op === 'edit' || a.op === 'create') {
       const data = {

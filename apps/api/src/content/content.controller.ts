@@ -8,13 +8,14 @@ import {
   ConflictException,
   NotFoundException,
   Header,
+  ForbiddenException,
 } from '@nestjs/common'
 import { postLimits, postText, type Platform } from '@social-medea/shared-types'
 import { z } from 'zod'
 import { DatabaseService } from '../database/database.service'
 import { WorkspacePermission } from '../common/context/workspace-permissions'
 import { WorkspaceAccess } from '../common/context/workspace-access.decorator'
-import { getWorkspaceId, getUserId } from '../common/context/workspace-context'
+import { getWorkspaceId, getUserId, getWorkspaceContext } from '../common/context/workspace-context'
 import { validate } from '../common/validation/validate'
 import { success } from '../common/api-response'
 import { unseal } from '../ai/credentials'
@@ -236,17 +237,36 @@ export class ContentController {
       if (!p.day || Array.from(postText(p)).length > postLimits[p.platform as Platform])
         throw new BadRequestException('Set a planned date and stay within the platform limit.')
     }
-    const rows = await this.db.contentPost.updateManyAndReturn({
-      where,
-      data: {
-        status,
-        feedback,
-        revision: { increment: 1 },
-        ...(status === 'approved' ? { approvedAt: new Date(), approvedBy: getUserId() } : {}),
-      },
-      include,
+    const { workspaceId, userId, role } = getWorkspaceContext()
+    if (from === 'review' && p.reviewerId && p.reviewerId !== userId && role !== 'owner')
+      throw new ForbiddenException('This post has another reviewer. Request reassignment in Team.')
+    return this.db.$transaction(async tx => {
+      const [row] = await tx.contentPost.updateManyAndReturn({
+        where: { ...where, reviewerId: p.reviewerId },
+        data: {
+          status, feedback, reviewerId: null, revision: { increment: 1 },
+          ...(status === 'approved' ? { approvedAt: new Date(), approvedBy: userId } : {}),
+        },
+        include,
+      })
+      if (!row) throw stale()
+      const summary = (status === 'review' ? 'Review requested' :
+        status === 'draft' ? 'Changes requested' : 'Approved') +
+        ' · ' + p.platform + ' · ' + p.caption.slice(0, 80)
+      const event = { workspaceId, actorId: userId, subjectId: p.id, summary }
+      if (status === 'review') {
+        const reviewers = await tx.workspaceMembership.findMany({
+          where: { workspaceId, isActive: true, role: { in: ['owner', 'admin'] }, user: { isActive: true } },
+          select: { userId: true },
+        })
+        if (reviewers.length) await tx.teamEvent.createMany({
+          data: reviewers.map(r => ({ ...event, recipientId: r.userId })),
+        })
+        else await tx.teamEvent.create({ data: event })
+      } else {
+        await tx.teamEvent.create({ data: { ...event, recipientId: p.authorId } })
+      }
+      return success(row)
     })
-    if (!rows[0]) throw stale()
-    return success(rows[0])
   }
 }

@@ -511,6 +511,7 @@ function validateBusinessRequest(
       '/analytics/(?:options|report|entries|save)',
       '/billing',
       '/dashboard',
+      '/team/(?:count|inbox|read|directory|assign|history)',
       '/campaigns/(?:options|list|detail|save|archive|candidates|change)',
       '/meta/(?:start|pages|link|list|disconnect|enqueue|action)',
       '/calendar/(?:range|schedule|move|cancel|post)',

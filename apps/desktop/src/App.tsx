@@ -1,3 +1,4 @@
+import { TeamPage } from '@/pages/TeamPage'
 import { Billing } from '@/features/billing/Billing'
 import { Analytics } from '@/features/analytics/Analytics'
 import { Campaigns } from '@/features/campaigns/Campaigns'
@@ -45,6 +46,8 @@ function App() {
         return <ContentStudio />
       case 'social-connections':
         return <SocialConnections />
+      case 'team':
+        return <TeamPage navigate={navigate} />
       case 'billing':
         return <Billing />
       case 'analytics':
@@ -106,6 +109,7 @@ function App() {
         }
       >
         <AppHeader
+          onTeam={() => navigate('team')}
           activePage={activeItem.label}
           resolvedTheme={resolvedTheme}
           onToggleTheme={toggleTheme}

@@ -20,6 +20,7 @@ enum WorkspaceRole {
 }
 
 model Workspace {
+  events TeamEvent[]
   generations AiGeneration[]
   mediaStorage MediaStorage?
   odooConnections OdooConnection[]
@@ -66,6 +67,7 @@ model User {
 }
 
 model WorkspaceMembership {
+  reviews ContentPost[]
   serverVault ServerVault?
   workspaceId String
   userId      String
@@ -749,6 +751,9 @@ model MediaEvent {
 }
 
 model ContentPost {
+  reviewerId String?
+  reviewer WorkspaceMembership? @relation(fields:[workspaceId,reviewerId],references:[workspaceId,userId],onDelete:Restrict,onUpdate:NoAction)
+  @@index([workspaceId,reviewerId,status])
   @@index([workspaceId,createdAt])
   campaignId String?
   campaign Campaign? @relation(fields:[workspaceId,brandId,campaignId],references:[workspaceId,brandId,id],onDelete:Restrict,onUpdate:NoAction)
@@ -971,4 +976,19 @@ model AiGeneration {
   createdAt DateTime @default(now())
   @@index([workspaceId,createdAt])
   @@map("ai_generations")
+}
+
+model TeamEvent {
+  id String @id @default(uuid())
+  workspaceId String
+  workspace Workspace @relation(fields:[workspaceId],references:[id],onDelete:Cascade)
+  actorId String
+  recipientId String?
+  subjectId String
+  summary String
+  createdAt DateTime @default(now())
+  readAt DateTime?
+  @@index([workspaceId,createdAt])
+  @@index([workspaceId,recipientId,readAt])
+  @@map("team_events")
 }
