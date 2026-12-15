@@ -36,6 +36,9 @@ function renderSidebar(
   }
 }
 
+const restricted = ['servers', 'billing', 'workflows', 'social-connections']
+const visible = navigationItems.filter(item => !restricted.includes(item.id))
+
 describe('AppSidebar', () => {
   it('renders the main navigation region', () => {
     renderSidebar()
@@ -47,7 +50,7 @@ describe('AppSidebar', () => {
     ).toBeInTheDocument()
   })
 
-  it('renders all nine navigation buttons', () => {
+  it('shows only unrestricted navigation without a workspace role', () => {
     renderSidebar()
 
     const navigation = screen.getByRole('navigation', {
@@ -56,13 +59,16 @@ describe('AppSidebar', () => {
 
     expect(
       within(navigation).getAllByRole('button')
-    ).toHaveLength(9)
+    ).toHaveLength(visible.length)
+    for (const item of navigationItems.filter(item => restricted.includes(item.id))) {
+      expect(within(navigation).queryByRole('button', { name: item.label })).not.toBeInTheDocument()
+    }
   })
 
   it('provides accessible names for all navigation buttons', () => {
     renderSidebar()
 
-    for (const item of navigationItems) {
+    for (const item of visible) {
       expect(
         screen.getByRole('button', {
           name: item.label,
