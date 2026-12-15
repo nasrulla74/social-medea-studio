@@ -1,0 +1,41 @@
+name: Linux release
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.event.release.tag_name == 'v0.2.0'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@10.34.9
+      - run: pnpm install --frozen-lockfile --filter social-medea-desktop...
+      - run: pnpm --dir apps/desktop run build:linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            apps/desktop/release/0.2.0/*.AppImage
+            apps/desktop/release/0.2.0/latest-linux.yml
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+      - run: |
+          sha256sum *.AppImage > SHA256SUMS
+          gh release upload v0.2.0 --repo "$GITHUB_REPOSITORY" *.AppImage SHA256SUMS latest-linux.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
