@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/tooltip'
 
 import { useSidebarPreference } from '@/hooks/useSidebarPreference'
+import { APP_DISPLAY_NAME } from '@/config/branding'
 import { navigationItems } from '@/config/navigation'
 import type { NavigationId } from '@/config/navigation'
 
@@ -42,7 +43,7 @@ export function AppSidebar({
       <div className="studio-sidebar-header">
         {!collapsed && (
           <span className="studio-sidebar-brand">
-            Social Medea
+            {APP_DISPLAY_NAME}
           </span>
         )}
 

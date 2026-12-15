@@ -95,7 +95,7 @@ describe('AppSidebar', () => {
     ).not.toHaveClass('is-collapsed')
 
     expect(
-      screen.getByText('Social Medea')
+      screen.getByText('Appeul Nexus')
     ).toBeInTheDocument()
   })
 

@@ -143,7 +143,7 @@ function normalizeError(error: unknown): ClientServiceError {
 
   return new ClientServiceError(
     'SERVICE_UNAVAILABLE',
-    'Unable to connect to the Social Medea API.'
+    'Unable to connect to the configured API.'
   )
 }
 
