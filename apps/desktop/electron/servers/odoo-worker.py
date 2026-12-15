@@ -93,7 +93,7 @@ def space(path, needed):
     require(shutil.disk_usage(path).free > needed + GIB, "Insufficient free disk space on server.")
 
 
-def run(args, message, timeout=60, stdin=NULL, stdout=NULL, data=None, check=True):
+def run(args, message, timeout=60, stdin=NULL, stdout=NULL, data=None, check=True, importing=None):
     listing = args[: len(DOCKER) + 1] == [*DOCKER, "ps"]
     with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
         result = subprocess.run(
@@ -103,10 +103,13 @@ def run(args, message, timeout=60, stdin=NULL, stdout=NULL, data=None, check=Tru
             input=data,
             stdout=output if stdout is None else stdout,
             umask=0o022 if args[0] == "certbot" else -1,
-            stderr=errors if listing else NULL,
+            stderr=errors if listing or importing else NULL,
             timeout=timeout,
         )
         if result.returncode:
+            if check and importing:
+                errors.seek(max(0, errors.tell() - 65536))
+                raise Failure(import_failure(*importing, result.returncode, errors.read(65536)))
             if check and listing:
                 errors.seek(0)
                 reason = errors.read(8192).lower()
@@ -589,7 +592,74 @@ def restrict_sql(dump):
     os.replace(safe, dump)
 
 
-def restore_database(stage, db, v):
+def dump_major(stage):
+    """Choose only supported official images. Never use raw archive text as a tag."""
+    custom = stage / "database.dump"
+    sql = stage / "dump.sql"
+    if custom.is_file():
+        with custom.open("rb") as src:
+            header = src.read(4096)
+        require(header.startswith(b"PGDMP") and len(header) >= 8, "Invalid PostgreSQL custom dump.")
+        # Archive 1.16 starts with PostgreSQL 17. Prefer the embedded pg_dump version.
+        if header[5:7] >= b"\x01\x10":
+            require(header[5:7] == b"\x01\x10", "Dump archive is newer than supported PostgreSQL.")
+            versions = re.findall(rb"(?:^|\x00)(1[7-9])\.[0-9]+", header[:512])
+            require(b"19" not in versions, "PostgreSQL 19 dumps are not supported.")
+            return 17 if b"17" in versions and b"18" not in versions else 18
+        return 16
+    if not sql.is_file():
+        return 16
+    with sql.open("rb") as src:
+        header = src.read(65536)
+    versions = re.findall(rb"(?m)^-- Dumped (?:from database|by pg_dump) version ([0-9]{1,3})\b", header)
+    major = max([16] + [int(v) for v in versions])
+    if re.search(rb"(?m)^SET transaction_timeout = 0;\r?$", header):
+        major = max(17, major)
+    require(major <= 18, "SQL dump requires a newer PostgreSQL version than this worker supports.")
+    return major
+
+
+def pg_mount(major):
+    return "/var/lib/postgresql" if major == 18 else "/var/lib/postgresql/data"
+
+
+def import_failure(phase, major, code, detail):
+    # Only fixed messages, a numeric line number and SQLSTATE may cross SSH.
+    lower = detail.lower()
+    line = re.search(rb"psql:(?:<stdin>|-):([0-9]{1,10}):", lower)
+    state = re.search(rb"(?:ERROR|FATAL):\s+([0-9A-Z]{5}):", detail)
+    prefix = f"{phase} import failed (PG {major}, exit {code}"
+    if line:
+        prefix += ", line " + line[1].decode()
+    if state:
+        prefix += ", SQLSTATE " + state[1].decode()
+    reasons = (
+        (b"transaction_timeout", "Dump needs PostgreSQL 17 or later."),
+        (b"unsupported version", "Unsupported pg_dump archive version."),
+        (b"no space left", "Server storage is full. Check Docker disk space."),
+        (b"out of memory", "PostgreSQL ran out of memory."),
+        (b"invalid command \\restrict", "Update the PostgreSQL client to a patched release."),
+        (b"not allowed in restricted mode", "Dump contains a blocked psql command."),
+        (b"password authentication failed", "Database authentication failed."),
+        (b"could not connect", "Temporary database connection failed."),
+        (b"extension", "Check required extensions and their ownership on the source."),
+        (b"must be owner", "Re-export without object ownership or access grants."),
+        (b"permission denied", "Insufficient import privileges. Check dump ownership and grants."),
+        (b"must be superuser", "Dump requires privileged operations. Use a standard Odoo export."),
+        (b"role ", "Source role unavailable. Re-export without owners or access grants."),
+        (b"collation", "Source collation unavailable in the PostgreSQL image."),
+        (b"invalid byte sequence", "Check source encoding and archive integrity."),
+        (b"already exists", "Duplicate database objects. Check the source dump."),
+        (b"duplicate key", "Duplicate rows violate a database constraint."),
+        (b"syntax error", "SQL syntax not supported by this PostgreSQL version."),
+        (b"unexpected end", "Incomplete dump. Export a fresh backup."),
+    )
+    reason = next((msg for token, msg in reasons if token in lower),
+                  "Check dump integrity, PostgreSQL compatibility and server resources.")
+    return prefix + "). " + reason
+
+
+def restore_database(stage, db, v, phase="Restore", major=16):
     dump = stage / "database.dump"
     # Both formats run as the restricted db owner, never as postgres.
     if dump.exists():
@@ -597,7 +667,7 @@ def restore_database(stage, db, v):
     else:
         dump = stage / "dump.sql"
         restrict_sql(dump)
-        args = ["psql", "-X", "-v", "ON_ERROR_STOP=1"]
+        args = ["psql", "-X", "-v", "VERBOSITY=verbose", "-v", "ON_ERROR_STOP=1", "-f", "-"]
     with dump.open("rb") as f:
         docker(
             "exec",
@@ -612,7 +682,7 @@ def restore_database(stage, db, v):
             "odoo",
             stdin=f,
             timeout=3600,
-            message="Database import failed. Check dump and PostgreSQL compatibility.",
+            importing=(phase, major),
         )
     installed = capture(
         "exec",
@@ -846,7 +916,8 @@ def upgrade(req, stage):
     upgrade_archive(req["id"], source, stage)
     if not external:
         root, done = engine(stage, target)
-    pg = pull("postgres:16")
+    major = dump_major(stage)
+    pg = pull("postgres:" + str(major))
     old_modules = core_modules(pull("odoo:" + source))
     image = pull("odoo:" + target)
     new_modules = core_modules(image)
@@ -855,7 +926,7 @@ def upgrade(req, stage):
     docker("network", "create", "--internal", network)
     try:
         with migration_db(pg, network, password, stage) as db:
-            restore_database(stage, db, source)
+            restore_database(stage, db, source, "Source Odoo " + source, major)
             verify_files(db, stage / "filestore")
             before = validate_modules(db, old_modules, source)
             companies = identity_check(db)
@@ -870,8 +941,11 @@ def upgrade(req, stage):
             result = stage / "result"
             result.mkdir()
             upgrade_archive(external, target, result)
+            if dump_major(result) > major:
+                major = dump_major(result)
+                pg = pull("postgres:" + str(major))
             with migration_db(pg, network, password, stage) as db:
-                restore_database(result, db, target)
+                restore_database(result, db, target, "External Odoo " + target, major)
                 verify_files(db, result / "filestore")
                 after = validate_modules(db, new_modules, target)
                 require(identity_check(db) == companies, "Upgraded ZIP company records do not match.")
@@ -879,12 +953,16 @@ def upgrade(req, stage):
         require(not ((before & new_modules) - after), "Expected standard modules missing after upgrade.")
     finally:
         docker("network", "rm", network, check=False)
-    return provision(dict(req, op="restore"), stage, target, images=(image, pg))
+    return provision(dict(req, op="restore"), stage, target, images=(image, pg, major))
 
 
 def provision(req, stage, v, images=None):
     space(STUDIO, 9 * GIB)
-    image, pg = images or (pull("odoo:" + version(v)), pull("postgres:16"))
+    if images:
+        image, pg, major = images
+    else:
+        major = dump_major(stage) if req["op"] == "restore" else 16
+        image, pg = pull("odoo:" + version(v)), pull("postgres:" + str(major))
     key = str(uuid.uuid4())
     base = STUDIO / key
     p = prefix(base)
@@ -910,6 +988,7 @@ def provision(req, stage, v, images=None):
         "status": "installing",
         "odooDigest": image,
         "postgresDigest": pg,
+        "postgresMajor": major,
     }
     record = base / "manifest.json"
     atomic(record, manifest)
@@ -973,7 +1052,7 @@ log_level = info
             "--env-file",
             str(base / "postgres.env"),
             "-v",
-            pgdata + ":/var/lib/postgresql/data",
+            pgdata + ":" + pg_mount(major),
             pg,
         )
         started.append(db)
@@ -1005,7 +1084,7 @@ log_level = info
             image,
         ]
         if restoring:
-            restore_database(stage, db, v)
+            restore_database(stage, db, v, "New Odoo " + v, major)
             verify_files(db, mount / "filestore/odoo")
         else:
             init = ["run", "--rm", "-i", "--network", network, *mounts]
@@ -1536,7 +1615,7 @@ def deletion_plan(base, m):
     networks = {}
     for name, volume, destination in (
         (m["applicationContainer"], p + "-data", "/var/lib/odoo"),
-        (m["databaseContainer"], p + "-postgres", "/var/lib/postgresql/data"),
+        (m["databaseContainer"], p + "-postgres", pg_mount(m.get("postgresMajor", 16))),
     ):
         info = capture("container", "inspect", "--format", "{{.Id}} {{.Name}} {{json .Mounts}}", name)
         cid, actual, mounts = info.split(" ", 2)

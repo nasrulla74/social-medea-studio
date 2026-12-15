@@ -13,7 +13,7 @@ This desktop feature uses the existing trusted SSH worker. No Studio API deploym
 1. Upload a trusted standard Odoo ZIP with manifest, database and complete filestore under Servers → Odoo Instances → Backups. A Studio archive with no addon files is also accepted. Excluding files does not uninstall custom modules.
 2. For an external migration, use a trusted migration provider separately. Upload the complete target-version Odoo ZIP for the same database as a second backup. Standalone SQL dumps and partial filestores are unsupported. Studio does not transmit your backup to an upgrade provider.
 3. On the original backup choose Upgrade database, name the new instance, select local migration or the target ZIP, and confirm the server and backup IDs. Imported results are checked against company IDs, names and creation dates. This is a consistency check, not proof of provenance.
-4. Keep the desktop open. The worker uses official Docker images, PostgreSQL 16, temporary isolated storage and an internal network. Local migration downloads code from codeload.github.com. Allow ample free space for both images, restored PostgreSQL data, extracted files and the final instance. Temporary resources normally stop on completion. Check disk and Docker after host interruptions.
+4. Keep the desktop open. The worker uses official Docker images, PostgreSQL 16–18 selected from the dump header, temporary isolated storage and an internal network. Local migration downloads code from codeload.github.com. Allow ample free space for both images, restored PostgreSQL data, extracted files and the final instance. Temporary resources normally stop on completion. Check disk and Docker after host interruptions.
 5. The new instance uses a private loopback port, retained database logins and disabled cron. Review outgoing integrations before logging in. Verify company and user data, account balances, taxes, stock, attachments, access rules and representative business flows. Keep the original instance unchanged until acceptance. There is no automatic cutover.
 
 ## Development checks
@@ -28,3 +28,7 @@ pnpm --dir apps/desktop exec vitest run --config config/vitest.config.ts tests/f
 ```
 
 Test a disposable standard 18.0 fixture, an unsupported module, a mismatched result and a complete externally upgraded pair. Check source ZIP hashes and instance counts before and after each attempt.
+
+## Import diagnostics
+
+The worker chooses a PostgreSQL image for the new copy using the SQL dump and pg_dump versions or custom archive header. Existing databases are not upgraded in place. A newer dump can require another image download. On failure, check whether the source, external result or final instance failed. The app reports a sanitized error category and, when available, SQLSTATE and SQL line number. Never share a raw dump, SQL statement or credential in an error report.

@@ -13,6 +13,44 @@ spec.loader.exec_module(worker)
 
 
 class UpgradeTest(unittest.TestCase):
+    def test_sql_import_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = Path(tmp)
+            dump = stage / "dump.sql"
+            for header, expected in [
+                (b"-- Dumped from database version 15.2\n", 16),
+                (b"-- Dumped from database version 16.5\n-- Dumped by pg_dump version 17.4\n", 17),
+                (b"SET transaction_timeout = 0;\r\n", 17),
+                (b"-- Dumped by pg_dump version 18.1\n", 18),
+            ]:
+                dump.write_bytes(header)
+                self.assertEqual(worker.dump_major(stage), expected)
+            dump.write_bytes(b"-- Dumped by pg_dump version 19.1\n")
+            with self.assertRaises(worker.Failure):
+                worker.dump_major(stage)
+
+    def test_custom_import_version_and_volume(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = Path(tmp)
+            dump = stage / "database.dump"
+            dump.write_bytes(b"PGDMP\x01\x0f\x00")
+            self.assertEqual(worker.dump_major(stage), 16)
+            dump.write_bytes(b"PGDMP\x01\x10\x00" + b"17.6")
+            self.assertEqual(worker.dump_major(stage), 17)
+            dump.write_bytes(b"PGDMP\x01\x10\x00" + b"18.2")
+            self.assertEqual(worker.dump_major(stage), 18)
+        self.assertEqual(worker.pg_mount(17), "/var/lib/postgresql/data")
+        self.assertEqual(worker.pg_mount(18), "/var/lib/postgresql")
+
+    def test_import_error_redaction(self):
+        raw = b'psql:<stdin>:31: ERROR:  42704: unrecognized configuration parameter "transaction_timeout"\nSECRET'
+        message = worker.import_failure("Source Odoo 18.0", 16, 3, raw)
+        for expected in ("line 31", "42704", "PostgreSQL 17"):
+            self.assertIn(expected, message)
+        self.assertNotIn("SECRET", message)
+        self.assertNotIn("SECRET", worker.import_failure("Restore", 17, 1, b"SECRET"))
+        self.assertIn("storage", worker.import_failure("Restore", 17, 1, b"No space left on device"))
+
     def test_coverage(self):
         rows = "| base |Done | |\n| web |Nothing to do | |\n| sale |  | |"
         self.assertEqual(worker.coverage(rows), {"base", "web"})
