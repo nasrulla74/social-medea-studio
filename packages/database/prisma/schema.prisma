@@ -20,6 +20,7 @@ enum WorkspaceRole {
 }
 
 model Workspace {
+  generations AiGeneration[]
   mediaStorage MediaStorage?
   odooConnections OdooConnection[]
   workflows AccountingWorkflow[]
@@ -958,4 +959,16 @@ model BillingPayment {
   createdAt DateTime @default(now())
   @@unique([invoiceId,receipt])
   @@map("billing_payments")
+}
+
+model AiGeneration {
+  id String @id @default(uuid())
+  workspaceId String
+  workspace Workspace @relation(fields:[workspaceId],references:[id],onDelete:Cascade)
+  provider String
+  model String
+  task String
+  createdAt DateTime @default(now())
+  @@index([workspaceId,createdAt])
+  @@map("ai_generations")
 }

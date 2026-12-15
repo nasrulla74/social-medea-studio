@@ -61,6 +61,7 @@ export type DockerAction = 'start' | 'stop' | 'restart'
 export type DockerRequest = { serverId: string } & (
   | { op: DockerDirectory }
   | { op: 'inspect' | DockerAction; id: string }
+  | { op: 'removeImage'; id: string; name: string }
   | { op: 'logs'; id: string; lines: number }
 )
 

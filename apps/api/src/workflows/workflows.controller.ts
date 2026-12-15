@@ -1,3 +1,4 @@
+import { recordGeneration } from '../ai/usage'
 import { extractionId, accountingFormat, validateFormat } from '@social-medea/shared-types'
 import { BadRequestException, Body, Controller, Header, Inject, Post } from '@nestjs/common'
 import { createHash, randomUUID } from 'node:crypto'
@@ -211,7 +212,9 @@ export class WorkflowsController {
           bank: config.paymentJournal ? '#' + config.paymentJournal : '',
           method: config.method ? '#' + config.method : '',
         })
-      return extractReview(ai, template, config.prompt, a)
+      const review = await extractReview(ai, template, config.prompt, a)
+      await recordGeneration(db, ai, 'Extraction')
+      return review
     }
     const session = await connect(
       profile,

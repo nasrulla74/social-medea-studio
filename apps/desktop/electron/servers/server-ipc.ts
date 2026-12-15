@@ -350,6 +350,16 @@ export function registerManagedServerIPC(isTrustedSender: TrustedSender): void {
         throw new Error('Server configuration changed. Refresh and retry.')
       }
     }
+    if (request.op === 'removeImage') {
+      const choice = await dialog.showMessageBox({
+        type:'warning', title:'Confirm image deletion', message:'Delete this remote Docker image?',
+        detail:config.username + '@' + config.host + ':' + config.port + '\n' + request.name + '\n' + request.id +
+          '\nThis removes a local rollback copy. You may need to rebuild or download it again.',
+        buttons:['Cancel','Delete image'], defaultId:0, cancelId:0, noLink:true,
+      })
+      if (choice.response !== 1) return {canceled:true}
+      await authorize()
+    }
     if (op === 'start' || op === 'stop' || op === 'restart') {
       const verb = op[0].toUpperCase() + op.slice(1)
       const choice = await dialog.showMessageBox({

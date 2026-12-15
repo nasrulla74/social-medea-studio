@@ -1,3 +1,4 @@
+import { DashboardController } from './dashboard.controller'
 import { BillingController } from './billing.controller'
 import { AnalyticsController } from './analytics/analytics.controller'
 import { CampaignController } from './content/campaign.controller'
@@ -35,6 +36,6 @@ import { AiModule } from './ai/ai.module'
     SubscriptionsModule,
   ],
   providers: [MetaWorker],
-  controllers: [BillingController, AnalyticsController, CampaignController, CallbackController, MetaController, CalendarController, ContentController, MediaController, WorkflowsController, HealthController, ServerVaultController],
+  controllers: [DashboardController, BillingController, AnalyticsController, CampaignController, CallbackController, MetaController, CalendarController, ContentController, MediaController, WorkflowsController, HealthController, ServerVaultController],
 })
 export class AppModule {}

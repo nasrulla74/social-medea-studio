@@ -33,6 +33,10 @@ it('groups and filters containers, inspects and refreshes limited logs, and swit
         return { details: { Policy: 'always' } }
       case 'logs':
         return { logs: 'limit ' + req.lines }
+      case 'images':
+        return { rows: [{ Repository: 'studio-api', Tag: 'old', ID: 'sha256:' + 'a'.repeat(64) }] }
+      case 'removeImage':
+        return { canceled: false }
       case 'volumes':
         return { rows: [{ Name: 'archive', Driver: 'local' }] }
       default:
@@ -60,6 +64,12 @@ it('groups and filters containers, inspects and refreshes limited logs, and swit
     expect(screen.queryByText('app')).toBeNull()
     fireEvent.click(screen.getByText('Volumes'))
     await screen.findByText('archive')
+    fireEvent.click(screen.getByText('Images'))
+    fireEvent.click(await screen.findByLabelText('Delete image studio-api:old'))
+    await screen.findByText('studio-api:old · image deleted')
+    expect(docker).toHaveBeenCalledWith('demo', {
+      serverId: server.id, op: 'removeImage', name: 'studio-api:old', id: 'sha256:' + 'a'.repeat(64),
+    })
     expect(screen.queryByText('limit 250')).toBeNull()
   } finally {
     vi.unstubAllGlobals()

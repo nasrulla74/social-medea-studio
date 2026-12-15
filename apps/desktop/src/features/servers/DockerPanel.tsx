@@ -11,6 +11,7 @@ import {
   RefreshCw,
   RotateCw,
   Square,
+  Trash2,
   X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -29,18 +30,23 @@ const tabs = {
 }
 const field = 'h-7 rounded-md border bg-background px-2 text-xs'
 type Target = { workspaceId: string; server: ManagedServer }
-function useContainerAction(target: Target) {
+function useDockerAction(target: Target) {
   const cache = useQueryClient()
   return useMutation({
-    mutationFn: ({ op, id }: { op: DockerAction; id: string; name: string }) =>
-      invoke(target.workspaceId, { serverId: target.server.id, op, id }),
+    mutationFn: ({ op, id, name }: { op: DockerAction | 'removeImage'; id: string; name: string }) =>
+      invoke(
+        target.workspaceId,
+        op === 'removeImage'
+          ? { serverId: target.server.id, op, id, name }
+          : { serverId: target.server.id, op, id },
+      ),
     retry: false,
     onSettled: (result) => {
       if (!result?.canceled) return cache.invalidateQueries({ queryKey: prefix(target) })
     },
   })
 }
-type Context = Target & { interval: number; action: ReturnType<typeof useContainerAction> }
+type Context = Target & { interval: number; action: ReturnType<typeof useDockerAction> }
 const prefix = ({ workspaceId, server }: Target) => ['docker', workspaceId, server.id, server.updatedAt]
 function invoke(workspaceId: string, request: DockerRequest) {
   if (!window.desktopManagedServers) throw new Error('Desktop bridge unavailable.')
@@ -61,7 +67,7 @@ export function DockerPanel(target: Target) {
   const [tab, setTab] = useState<DockerDirectory>('containers')
   const [interval, setIntervalMs] = useState(0)
   const cache = useQueryClient()
-  const action = useContainerAction(target)
+  const action = useDockerAction(target)
   const ctx = { ...target, interval, action }
   const query = useDocker(ctx, { op: tab, serverId: target.server.id })
   const data = query.isError ? undefined : query.data
@@ -125,7 +131,11 @@ export function DockerPanel(target: Target) {
         <p role="status">
           {action.data.canceled
             ? 'Operation canceled.'
-            : action.variables.name + ' · ' + action.variables.op + ' completed.'}
+            : action.variables.name +
+              ' · ' +
+              (action.variables.op === 'removeImage'
+                ? 'image deleted'
+                : action.variables.op + ' completed.')}
         </p>
       )}
       {action.error && (
@@ -223,6 +233,12 @@ function Directory({ tab, rows, ctx }: { tab: DockerDirectory; rows: DockerRow[]
           {visible.length} of {rows.length}
         </span>
       </div>
+      {tab === 'images' && (
+        <p className="text-muted-foreground">
+          Keep a recent rollback image. Sizes include shared layers. Only unused, single-tag or untagged
+          images can be removed.
+        </p>
+      )}
       <div className="flex flex-wrap items-start gap-2">
         <div className="max-h-[55vh] min-w-0 flex-[1_1_400px] overflow-auto rounded-md border">
           <table className="w-full whitespace-nowrap text-left tabular-nums">
@@ -246,6 +262,7 @@ function Directory({ tab, rows, ctx }: { tab: DockerDirectory; rows: DockerRow[]
                     </button>
                   </th>
                 ))}
+                {tab === 'images' && <th className="px-2">Actions</th>}
               </tr>
             </thead>
             <tbody>
@@ -276,6 +293,26 @@ function Directory({ tab, rows, ctx }: { tab: DockerDirectory; rows: DockerRow[]
                           )}
                         </td>
                       ))}
+                      {tab === 'images' && (
+                        <td className="px-2">
+                          <IconButton
+                            icon={Trash2}
+                            label={'Delete image ' + row.Repository + ':' + row.Tag}
+                            disabled={
+                              ctx.action.isPending ||
+                              !/^sha256:[0-9a-f]{64}$/.test(row.ID) ||
+                              rows.some((other) => other !== row && other.ID === row.ID)
+                            }
+                            onClick={() =>
+                              ctx.action.mutate({
+                                op: 'removeImage',
+                                id: row.ID,
+                                name: row.Repository + ':' + row.Tag,
+                              })
+                            }
+                          />
+                        </td>
+                      )}
                     </tr>
                   </Fragment>
                 )

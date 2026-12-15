@@ -51,6 +51,7 @@ TABLES = [
     "daily_metrics",
     "billing_invoices",
     "billing_payments",
+    "ai_generations",
 ]
 
 

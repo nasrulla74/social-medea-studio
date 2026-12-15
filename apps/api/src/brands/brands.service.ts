@@ -1,3 +1,4 @@
+import { recordGeneration } from '../ai/usage'
 import {
   Injectable,
   Inject,
@@ -84,7 +85,9 @@ export class BrandsService {
     if (!ai) throw new NotFoundException('Select an active AI connection.')
     const provider = z.enum(['openai','google','anthropic','openrouter']).parse(ai.provider)
     const key = unseal(ai.credential,workspaceId+':'+ai.id+':'+provider)
-    return parseReport(await generateText(provider,key,ai.model,brandPrompt(mapBrand(record),brief,includeKnowledge?aiKnowledge(readKnowledge(record)):undefined)))
+    const report = parseReport(await generateText(provider,key,ai.model,brandPrompt(mapBrand(record),brief,includeKnowledge?aiKnowledge(readKnowledge(record)):undefined)))
+    await recordGeneration(this.database, ai, 'Brand analysis')
+    return report
   }
 
   async directory() {

@@ -296,3 +296,32 @@ it('limits PostgreSQL inventory to the private typed response', async () => {
   reply('[{"password":"private"}]')
   await expect(call({ serverId, op: 'list' }, true, 'postgres')).rejects.toThrow()
 })
+
+const removal = {serverId,op:'removeImage',id:'sha256:'+id,name:'social-medea-api:old'}
+const oldImage=JSON.stringify(['social-medea-api','old','957MB','yesterday',removal.id])
+it('rejects unsafe image identifiers and honors native cancellation',async()=>{
+  for(const value of [id,removal.id+';whoami','--force','sha256:123'])expect(()=>dockerRequest({...removal,id:value})).toThrow()
+  expect(()=>dockerRequest({...removal,force:true})).toThrow()
+  mocks.confirm.mockResolvedValueOnce({response:0})
+  expect(await call(removal)).toEqual({canceled:true})
+  expect(mocks.connect).not.toHaveBeenCalled()
+})
+it('protects changed, shared and in-use images including stopped containers',async()=>{
+  reply(oldImage.replace('old','new'))
+  await expect(call(removal)).rejects.toThrow('changed')
+  reply(oldImage+'\n'+oldImage)
+  await expect(call(removal)).rejects.toThrow('multiple')
+  reply(oldImage)
+  reply('container-id')
+  await expect(call(removal)).rejects.toThrow('stopped')
+  expect(mocks.command.mock.calls.flat().join(' ')).not.toContain('image rm')
+})
+it('deletes only by full image ID with no parent pruning on a fake channel',async()=>{
+  reply(oldImage)
+  reply('')
+  reply('Deleted')
+  await call(removal)
+  expect(mocks.confirm).toHaveBeenCalledOnce()
+  expect(mocks.command.mock.calls[1][0]).toContain('container ls --all --quiet --filter ancestor='+removal.id)
+  expect(mocks.command.mock.calls[2][0]).toBe('timeout -k 2s 20s docker --host unix:///var/run/docker.sock image rm --no-prune '+removal.id)
+})

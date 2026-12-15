@@ -10,6 +10,15 @@ import type {
 const serverId = z.uuid()
 const id = z.string().regex(/^[a-f0-9]{64}$/)
 const schema = z.union([
+  z.strictObject({
+    serverId,
+    op: z.literal('removeImage'),
+    id: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+    name: z
+      .string()
+      .max(512)
+      .regex(/^[a-zA-Z0-9._:/<>[\]-]+$/),
+  }),
   z.strictObject({ serverId, op: z.enum(['containers', 'images', 'volumes', 'networks']) }),
   z.strictObject({ serverId, op: z.enum(['inspect', 'start', 'stop', 'restart']), id }),
   z.strictObject({ serverId, op: z.literal('logs'), id, lines: z.number().int().min(1).max(1000) }),
@@ -164,6 +173,23 @@ export async function runDocker(
   }
   if ('id' in request) {
     const { op, id } = request
+    if (op === 'removeImage') {
+      const { rows } = await directory('images', read)
+      const matches = rows?.filter((row) => row.ID === id)
+      if (matches?.length !== 1 || matches[0].Repository + ':' + matches[0].Tag !== request.name)
+        throw new Error('Image changed or has multiple tags. Refresh the image directory.')
+      if ((await read('container ls --all --quiet --filter ancestor=' + id)).trim())
+        throw new Error('A running or stopped container depends on this image or a descendant.')
+      await authorize()
+      const result = await execute(client, 'image rm --no-prune ' + id)
+      if (result.code)
+        throw new Error(
+          result.denied
+            ? 'Docker socket access denied.'
+            : 'Docker refused removal. Check image tags and container dependencies.',
+        )
+      return { canceled: false }
+    }
     if (op === 'logs') return { logs: await read('logs --tail ' + request.lines + ' ' + id, true) }
     if (op === 'inspect') {
       const [details] = parseRows(

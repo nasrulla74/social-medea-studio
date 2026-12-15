@@ -70,7 +70,7 @@ function App() {
         return <ClientsPage />
 
       case 'dashboard':
-        return <DashboardPage />
+        return <DashboardPage navigate={navigate} />
 
       case 'settings':
         return (

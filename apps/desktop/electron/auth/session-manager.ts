@@ -510,6 +510,7 @@ function validateBusinessRequest(
     POST: [
       '/analytics/(?:options|report|entries|save)',
       '/billing',
+      '/dashboard',
       '/campaigns/(?:options|list|detail|save|archive|candidates|change)',
       '/meta/(?:start|pages|link|list|disconnect|enqueue|action)',
       '/calendar/(?:range|schedule|move|cancel|post)',
