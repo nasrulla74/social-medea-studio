@@ -12,7 +12,7 @@ const { NexusGatewayController } = require('./dist/gateway/nexus-gateway.control
 const { AuthService } = require('./dist/auth/auth.service')
 const { DatabaseService } = require('./dist/database/database.service')
 
-test('Synthetic Accountant preview is gated, client-isolated, deterministic, and safe to repeat', async (t) => {
+test('Synthetic specialist previews are gated, client-isolated, deterministic, and safe to repeat', async (t) => {
   const prevEnv = process.env.NODE_ENV
   const prevEnable = process.env.NEXUS_SYNTHETIC_PREVIEW_ENABLED
   t.after(() => {
@@ -130,6 +130,66 @@ test('Synthetic Accountant preview is gated, client-isolated, deterministic, and
       findings: ['PARTIAL_PAYMENT'], unresolvedIssues: ['REMAINING_BALANCE'],
     },
   })
+  const overpaidRequest = { ...body, scenario: 'overpaid' }
+  const overpaid = await request(overpaidRequest)
+  assert.equal(overpaid.status, 200)
+  const overpaidData = await overpaid.json()
+  assert.deepEqual(overpaidData, {
+    success: true,
+    data: {
+      version: 1, mode: 'synthetic', specialist: 'accountant', capability: 'invoice-reconciliation',
+      status: 'review-required',
+      amounts: { currency: 'MVR', invoiceMinor: 10000, paymentMinor: 12500, differenceMinor: 0, excessMinor: 2500 },
+      findings: ['OVERPAYMENT'], unresolvedIssues: ['UNALLOCATED_EXCESS'],
+    },
+  })
+  assert.deepEqual(await (await request(overpaidRequest)).json(), overpaidData)
+
+  const research = {
+    ...body, specialist: 'researcher', capability: 'research-summary',
+    scenario: 'fictional-pilot-review', sourceVersion: 1,
+  }
+  const researchResponse = await request(research)
+  assert.equal(researchResponse.status, 200)
+  assert.equal(researchResponse.headers.get('cache-control'), 'no-store')
+  const researchData = await researchResponse.json()
+  assert.deepEqual(researchData, {
+    success: true,
+    data: {
+      version: 1, mode: 'synthetic', specialist: 'researcher', capability: 'research-summary',
+      status: 'review-required', sourceVersion: 1,
+      sources: [
+        { id: 'fixture-pilot-report', title: 'Fictional queue pilot report' },
+        { id: 'fixture-scope-note', title: 'Fictional pilot scope note' },
+      ],
+      findings: [{
+        code: 'PILOT_OBSERVATION', sourceId: 'fixture-pilot-report',
+        summary: 'The fictional pilot reports shorter queue times for one test shift.',
+      }],
+      unresolvedIssues: [{
+        code: 'REPLICATION_NEEDED', sourceId: 'fixture-scope-note',
+        summary: 'One fictional shift is not enough to establish a repeatable effect.',
+      }],
+    },
+  })
+  assert.deepEqual(await (await request(research)).json(), researchData)
+  assert.equal((await request(research, null)).status, 401)
+  assert.equal((await request(research, 'b')).status, 403)
+  assert.equal((await request({ ...research, client: 'fixture-client-b' }, 'a')).status, 403)
+  assert.equal((await request(research, 'a', 'other-member-workspace')).status, 403)
+  assert.equal((await request({ ...research, client: 'fixture-client-b' }, 'b')).status, 200)
+  for (const invalid of [
+    { ...research, sourceVersion: 2 },
+    { ...research, sourceVersion: undefined },
+    { ...research, scenario: 'do-not-echo-research' },
+    { ...research, query: 'do-not-echo-research' },
+    { ...research, capability: 'invoice-reconciliation' },
+    { ...research, specialist: 'tax-specialist' },
+  ]) {
+    const denied = await request(invalid)
+    assert.equal(denied.status, 400)
+    assert.doesNotMatch(await denied.text(), /do-not-echo/)
+  }
   const failure = await request({ ...body, scenario: 'invalid' })
   assert.equal(failure.status, 422)
   assert.deepEqual(await failure.json(), {
