@@ -7,6 +7,7 @@ import type {
   SyntheticPreviewClient,
   SyntheticReconciliationCase,
 } from '@social-medea/shared-types'
+import { syntheticPreviewEnabled } from './synthetic-preview-http'
 import type { WorkspaceContext } from '../common/context/workspace-context'
 
 const previewSchema = z.strictObject({
@@ -16,6 +17,38 @@ const previewSchema = z.strictObject({
   capability: z.literal('invoice-reconciliation'),
   client: z.enum(['fixture-client-a', 'fixture-client-b']),
   scenario: z.enum(['matched', 'partial', 'invalid']),
+})
+
+const responseCommon = {
+  version: z.literal(1),
+  mode: z.literal('synthetic'),
+  specialist: z.literal('accountant'),
+  capability: z.literal('invoice-reconciliation'),
+  amounts: z.strictObject({
+    currency: z.literal('MVR'),
+    invoiceMinor: z.int().positive(),
+    paymentMinor: z.int().nonnegative(),
+    differenceMinor: z.int().nonnegative(),
+  }),
+}
+
+const previewResponseSchema = z.discriminatedUnion('status', [
+  z.strictObject({
+    ...responseCommon,
+    status: z.literal('matched'),
+    findings: z.tuple([z.literal('AMOUNTS_MATCH')]),
+    unresolvedIssues: z.tuple([]),
+  }),
+  z.strictObject({
+    ...responseCommon,
+    status: z.literal('review-required'),
+    findings: z.tuple([z.literal('PARTIAL_PAYMENT')]),
+    unresolvedIssues: z.tuple([z.literal('REMAINING_BALANCE')]),
+  }),
+]).refine(data => {
+  const { invoiceMinor, paymentMinor, differenceMinor } = data.amounts
+  return invoiceMinor - paymentMinor === differenceMinor &&
+    (data.status === 'matched' ? differenceMinor === 0 : differenceMinor > 0)
 })
 
 const previewGrants: readonly {
@@ -45,10 +78,6 @@ const accountantAdapter: GatewayPreviewAdapter<
   capability: 'invoice-reconciliation',
   preview(scenario) {
     const { invoiceMinor, paymentMinor } = fixtures[scenario]
-    if (!Number.isSafeInteger(invoiceMinor) || !Number.isSafeInteger(paymentMinor) ||
-        invoiceMinor <= 0 || paymentMinor < 0 || paymentMinor > invoiceMinor) {
-      throw new Error('Synthetic fixture has inconsistent amounts')
-    }
     const differenceMinor = invoiceMinor - paymentMinor
     return {
       version: 1,
@@ -64,7 +93,7 @@ const accountantAdapter: GatewayPreviewAdapter<
 }
 
 export function syntheticPreview(context: WorkspaceContext, raw: unknown): GatewayPreviewResponseV1 {
-  if (process.env.NODE_ENV !== 'test' || process.env.NEXUS_SYNTHETIC_PREVIEW_ENABLED !== 'true') {
+  if (!syntheticPreviewEnabled()) {
     throw new NotFoundException()
   }
   const parsed = previewSchema.safeParse(raw)
@@ -78,7 +107,8 @@ export function syntheticPreview(context: WorkspaceContext, raw: unknown): Gatew
     throw new ForbiddenException({ code: 'PREVIEW_FORBIDDEN', message: 'Synthetic client preview access denied.' })
   }
   try {
-    return { success: true, data: accountantAdapter.preview(request.scenario) }
+    const data = previewResponseSchema.parse(accountantAdapter.preview(request.scenario))
+    return { success: true, data }
   } catch {
     throw new UnprocessableEntityException({
       code: 'PREVIEW_UNAVAILABLE',

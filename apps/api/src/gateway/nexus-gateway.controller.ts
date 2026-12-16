@@ -1,5 +1,8 @@
-import { Body, Controller, Get, Header, HttpCode, Post } from '@nestjs/common'
+import { Body, Controller, Get, Header, HttpCode, Post, UseGuards, UseInterceptors } from '@nestjs/common'
 import type { GatewaySpecialistId } from '@social-medea/shared-types'
+import { SyntheticPreviewEnabledGuard } from './synthetic-preview-http'
+import { WorkspaceGuard } from '../common/context/workspace.guard'
+import { WorkspaceInterceptor } from '../common/context/workspace.interceptor'
 import { syntheticPreview } from './synthetic-preview'
 import { success } from '../common/api-response'
 import { WorkspaceAccess } from '../common/context/workspace-access.decorator'
@@ -18,9 +21,10 @@ const specialistCatalog = [
 ] as const satisfies readonly { id: GatewaySpecialistId; name: string; focus: string }[]
 
 @Controller('gateway')
-@WorkspaceAccess()
 export class NexusGatewayController {
   @Post('preview')
+  @UseGuards(SyntheticPreviewEnabledGuard, WorkspaceGuard)
+  @UseInterceptors(WorkspaceInterceptor)
   @WorkspacePermission('read')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
@@ -29,6 +33,7 @@ export class NexusGatewayController {
   }
 
   @Get('specialists')
+  @WorkspaceAccess()
   @WorkspacePermission('read')
   @Header('Cache-Control', 'no-store')
   listSpecialists() {
