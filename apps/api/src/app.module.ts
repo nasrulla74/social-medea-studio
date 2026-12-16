@@ -1,3 +1,4 @@
+import { NexusGatewayController } from './gateway/nexus-gateway.controller'
 import { TeamController } from './team.controller'
 import { DashboardController } from './dashboard.controller'
 import { BillingController } from './billing.controller'
@@ -37,6 +38,6 @@ import { AiModule } from './ai/ai.module'
     SubscriptionsModule,
   ],
   providers: [MetaWorker],
-  controllers: [TeamController, DashboardController, BillingController, AnalyticsController, CampaignController, CallbackController, MetaController, CalendarController, ContentController, MediaController, WorkflowsController, HealthController, ServerVaultController],
+  controllers: [NexusGatewayController, TeamController, DashboardController, BillingController, AnalyticsController, CampaignController, CallbackController, MetaController, CalendarController, ContentController, MediaController, WorkflowsController, HealthController, ServerVaultController],
 })
 export class AppModule {}
