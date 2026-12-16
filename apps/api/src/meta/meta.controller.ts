@@ -52,7 +52,7 @@ export class CallbackController {
     const q = z
       .object({ state: z.string().regex(/^[a-f0-9]{64}$/), code: z.string().min(1).max(4096) })
       .safeParse(query)
-    const failed = 'Meta login incomplete or expired. Start again in Social Medea Studio.'
+    const failed = 'Meta login incomplete or expired. Start again in Appeul Nexus.'
     if (!q.success) return failed
     try {
       const [flow] = await this.db.metaFlow.updateManyAndReturn({
@@ -68,7 +68,7 @@ export class CallbackController {
         data: { pairing: digest(code), credential: seal(JSON.stringify(list), scope(flow)) },
       })
       return (
-        'Social Medea Studio\n\nReturn to Social connections and paste this private pairing code. Do not share it.\n\n' +
+        'Appeul Nexus\n\nReturn to Social connections and paste this private pairing code. Do not share it.\n\n' +
         code
       )
     } catch {
