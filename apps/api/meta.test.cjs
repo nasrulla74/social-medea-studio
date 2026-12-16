@@ -107,3 +107,17 @@ test('rejects unsupported and archived media', () => {
   ])
     assert.throws(() => validateMedia('Instagram', bad))
 })
+
+
+test('Meta callback uses the current display brand for an incomplete or expired login', async () => {
+  const { CallbackController } = require('./dist/meta/meta.controller')
+  let lookups = 0
+  const controller = new CallbackController({
+    metaFlow: { updateManyAndReturn: async () => { lookups++; return [] } },
+  })
+  const expected = 'Meta login incomplete or expired. Start again in Appeul Nexus.'
+  assert.equal(await controller.callback({}), expected)
+  assert.equal(lookups, 0)
+  assert.equal(await controller.callback({ state: 'a'.repeat(64), code: 'synthetic' }), expected)
+  assert.equal(lookups, 1)
+})
