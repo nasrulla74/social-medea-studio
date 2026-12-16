@@ -5,6 +5,9 @@ import 'dotenv/config'
 import { NestFactory } from '@nestjs/core'
 import { Logger } from '@nestjs/common'
 
+import {
+  configureSyntheticPreviewBody, isDefaultFormRequest, isDefaultJsonRequest,
+} from './gateway/synthetic-preview-http'
 import { AppModule } from './app.module'
 import { loadEnvironment } from './config/environment'
 
@@ -16,14 +19,15 @@ async function bootstrap(): Promise<void> {
     logger: ['error', 'warn', 'log'],
   })
 
+  configureSyntheticPreviewBody(app)
   app.useBodyParser('json', {
     limit: '15mb',
     inflate: false,
     type: request => request.url === '/api/v1/workflows' && request.method === 'POST' &&
       request.headers['content-type']?.split(';')[0] === 'application/json',
   })
-  app.useBodyParser('json')
-  app.useBodyParser('urlencoded', { extended: true })
+  app.useBodyParser('json', { type: isDefaultJsonRequest })
+  app.useBodyParser('urlencoded', { extended: true, type: isDefaultFormRequest })
 
   if (
     process.env.NODE_ENV === 'development' &&
